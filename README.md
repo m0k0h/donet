@@ -74,8 +74,13 @@ Con worktrees, `main` usa el puerto 3000 y cada worktree el primero libre entre 
 
 ### Base de datos (Supabase)
 
-1. Ejecuta `supabase/schema.sql` en el SQL Editor del proyecto de Supabase (crea las tablas de tareas, proyectos, etiquetas, comentarios, la compra compartida y las cuentas de Google, con seguridad por filas y tiempo real). Se puede volver a ejecutar sin perder datos cuando cambie.
-2. Copia `.env.example` a `.env.local` y rellena la clave publicable.
+Todo lo de doneT vive en su propio esquema, `donet`, no en `public`: el proyecto de Supabase se comparte con otras apps y cada una tiene el suyo.
+
+1. Ejecuta `supabase/schema.sql` en el SQL Editor del proyecto de Supabase (crea el esquema `donet` con las tablas de tareas, proyectos, etiquetas, comentarios, la compra compartida y las cuentas de Google, con seguridad por filas y tiempo real). Se puede volver a ejecutar sin perder datos cuando cambie.
+2. En Supabase, Settings → API → **Exposed schemas**: añade `donet`. Sin esto la app no ve sus tablas.
+3. Copia `.env.example` a `.env.local` y rellena la clave publicable.
+
+Una base de datos antigua con doneT en `public` se pasa a `donet` con los scripts de `supabase/migracion-donet/` (inventario, migración, vuelta atrás y comprobación).
 
 Al iniciar sesión por primera vez, las tareas guardadas en el navegador se suben a la cuenta.
 
@@ -120,5 +125,6 @@ src/
     shopping.ts         Listas de la compra
     sections.ts         Secciones del súper y clasificación de artículos
     theme.ts            Modo claro y oscuro
-supabase/schema.sql     Esquema completo de la base de datos
+supabase/schema.sql     Esquema completo de la base de datos (esquema `donet`)
+supabase/migracion-donet/  Paso de `public` a `donet` y vuelta atrás
 ```

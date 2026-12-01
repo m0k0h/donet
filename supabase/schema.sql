@@ -1,6 +1,28 @@
 -- Esquema de doneT. Ejecutar una vez en Supabase: SQL Editor → New query → Run.
+--
+-- Todo vive en el esquema propio `donet` (el proyecto de Supabase se comparte con
+-- otras apps). Hay que añadir `donet` en Settings → API → Exposed schemas.
 
-create table if not exists public.tasks (
+-- Una base de datos con doneT todavía en `public` se pasa antes con
+-- supabase/migracion-donet/1-migrar.sql; si no, aquí se crearían tablas vacías al lado.
+do $$
+begin
+  if to_regclass('public.tasks') is not null and to_regclass('donet.tasks') is null then
+    raise exception 'doneT sigue en el esquema public: ejecuta antes supabase/migracion-donet/1-migrar.sql';
+  end if;
+end;
+$$;
+
+create schema if not exists donet;
+
+-- Los mismos permisos que Supabase da en `public`: el acceso real lo deciden las
+-- políticas de cada tabla (RLS).
+grant usage on schema donet to anon, authenticated, service_role;
+alter default privileges for role postgres in schema donet grant all on tables to anon, authenticated, service_role;
+alter default privileges for role postgres in schema donet grant all on sequences to anon, authenticated, service_role;
+alter default privileges for role postgres in schema donet grant all on functions to anon, authenticated, service_role;
+
+create table if not exists donet.tasks (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   space text not null default 'personal' check (space in ('personal', 'work')),
@@ -11,101 +33,101 @@ create table if not exists public.tasks (
   created_at timestamptz not null default now()
 );
 
-create index if not exists tasks_user_id_idx on public.tasks (user_id);
+create index if not exists tasks_user_id_idx on donet.tasks (user_id);
 
 -- Cada persona solo ve y modifica sus propias tareas.
-alter table public.tasks enable row level security;
+alter table donet.tasks enable row level security;
 
-drop policy if exists "tasks_select_own" on public.tasks;
-create policy "tasks_select_own" on public.tasks
+drop policy if exists "tasks_select_own" on donet.tasks;
+create policy "tasks_select_own" on donet.tasks
   for select to authenticated using ((select auth.uid()) = user_id);
 
-drop policy if exists "tasks_insert_own" on public.tasks;
-create policy "tasks_insert_own" on public.tasks
+drop policy if exists "tasks_insert_own" on donet.tasks;
+create policy "tasks_insert_own" on donet.tasks
   for insert to authenticated with check ((select auth.uid()) = user_id);
 
-drop policy if exists "tasks_update_own" on public.tasks;
-create policy "tasks_update_own" on public.tasks
+drop policy if exists "tasks_update_own" on donet.tasks;
+create policy "tasks_update_own" on donet.tasks
   for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "tasks_delete_own" on public.tasks;
-create policy "tasks_delete_own" on public.tasks
+drop policy if exists "tasks_delete_own" on donet.tasks;
+create policy "tasks_delete_own" on donet.tasks
   for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Proyectos: cada uno pertenece a una sección y puede estar dentro de otro proyecto.
 -- Borrar un proyecto borra sus subproyectos y sus tareas.
-create table if not exists public.projects (
+create table if not exists donet.projects (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   space text not null default 'personal' check (space in ('personal', 'work')),
-  parent_id uuid references public.projects (id) on delete cascade,
+  parent_id uuid references donet.projects (id) on delete cascade,
   name text not null,
   color text not null default 'gray',
   created_at timestamptz not null default now()
 );
 
-create index if not exists projects_user_id_idx on public.projects (user_id);
+create index if not exists projects_user_id_idx on donet.projects (user_id);
 
-alter table public.projects enable row level security;
+alter table donet.projects enable row level security;
 
-drop policy if exists "projects_select_own" on public.projects;
-create policy "projects_select_own" on public.projects
+drop policy if exists "projects_select_own" on donet.projects;
+create policy "projects_select_own" on donet.projects
   for select to authenticated using ((select auth.uid()) = user_id);
 
-drop policy if exists "projects_insert_own" on public.projects;
-create policy "projects_insert_own" on public.projects
+drop policy if exists "projects_insert_own" on donet.projects;
+create policy "projects_insert_own" on donet.projects
   for insert to authenticated with check ((select auth.uid()) = user_id);
 
-drop policy if exists "projects_update_own" on public.projects;
-create policy "projects_update_own" on public.projects
+drop policy if exists "projects_update_own" on donet.projects;
+create policy "projects_update_own" on donet.projects
   for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "projects_delete_own" on public.projects;
-create policy "projects_delete_own" on public.projects
+drop policy if exists "projects_delete_own" on donet.projects;
+create policy "projects_delete_own" on donet.projects
   for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Tareas: proyecto (sin proyecto = Entrada), tarea madre (subtareas) y descripción.
-alter table public.tasks add column if not exists project_id uuid references public.projects (id) on delete cascade;
-alter table public.tasks add column if not exists parent_id uuid references public.tasks (id) on delete cascade;
-alter table public.tasks add column if not exists description text;
+alter table donet.tasks add column if not exists project_id uuid references donet.projects (id) on delete cascade;
+alter table donet.tasks add column if not exists parent_id uuid references donet.tasks (id) on delete cascade;
+alter table donet.tasks add column if not exists description text;
 
-create index if not exists tasks_project_id_idx on public.tasks (project_id);
-create index if not exists tasks_parent_id_idx on public.tasks (parent_id);
+create index if not exists tasks_project_id_idx on donet.tasks (project_id);
+create index if not exists tasks_parent_id_idx on donet.tasks (parent_id);
 
 -- Hora de la tarea (opcional, solo tiene sentido con fecha).
-alter table public.tasks add column if not exists due_time time;
+alter table donet.tasks add column if not exists due_time time;
 
 -- Comentarios de las tareas. Borrar una tarea borra sus comentarios.
-create table if not exists public.task_comments (
+create table if not exists donet.task_comments (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  task_id uuid not null references public.tasks (id) on delete cascade,
+  task_id uuid not null references donet.tasks (id) on delete cascade,
   body text not null,
   created_at timestamptz not null default now()
 );
 
-create index if not exists task_comments_task_id_idx on public.task_comments (task_id);
+create index if not exists task_comments_task_id_idx on donet.task_comments (task_id);
 
-alter table public.task_comments enable row level security;
+alter table donet.task_comments enable row level security;
 
-drop policy if exists "task_comments_select_own" on public.task_comments;
-create policy "task_comments_select_own" on public.task_comments
+drop policy if exists "task_comments_select_own" on donet.task_comments;
+create policy "task_comments_select_own" on donet.task_comments
   for select to authenticated using ((select auth.uid()) = user_id);
 
-drop policy if exists "task_comments_insert_own" on public.task_comments;
-create policy "task_comments_insert_own" on public.task_comments
+drop policy if exists "task_comments_insert_own" on donet.task_comments;
+create policy "task_comments_insert_own" on donet.task_comments
   for insert to authenticated with check ((select auth.uid()) = user_id);
 
-drop policy if exists "task_comments_delete_own" on public.task_comments;
-create policy "task_comments_delete_own" on public.task_comments
+drop policy if exists "task_comments_delete_own" on donet.task_comments;
+create policy "task_comments_delete_own" on donet.task_comments
   for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Etiquetas: cada sección tiene las suyas y el nombre no se repite (sin distinguir mayúsculas).
-create table if not exists public.labels (
+create table if not exists donet.labels (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   space text not null default 'personal' check (space in ('personal', 'work')),
@@ -114,96 +136,96 @@ create table if not exists public.labels (
   created_at timestamptz not null default now()
 );
 
-create unique index if not exists labels_user_space_name_idx on public.labels (user_id, space, lower(name));
+create unique index if not exists labels_user_space_name_idx on donet.labels (user_id, space, lower(name));
 
-alter table public.labels enable row level security;
+alter table donet.labels enable row level security;
 
-drop policy if exists "labels_select_own" on public.labels;
-create policy "labels_select_own" on public.labels
+drop policy if exists "labels_select_own" on donet.labels;
+create policy "labels_select_own" on donet.labels
   for select to authenticated using ((select auth.uid()) = user_id);
 
-drop policy if exists "labels_insert_own" on public.labels;
-create policy "labels_insert_own" on public.labels
+drop policy if exists "labels_insert_own" on donet.labels;
+create policy "labels_insert_own" on donet.labels
   for insert to authenticated with check ((select auth.uid()) = user_id);
 
-drop policy if exists "labels_update_own" on public.labels;
-create policy "labels_update_own" on public.labels
+drop policy if exists "labels_update_own" on donet.labels;
+create policy "labels_update_own" on donet.labels
   for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "labels_delete_own" on public.labels;
-create policy "labels_delete_own" on public.labels
+drop policy if exists "labels_delete_own" on donet.labels;
+create policy "labels_delete_own" on donet.labels
   for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Qué etiquetas lleva cada tarea. Borrar la tarea o la etiqueta quita la relación.
-create table if not exists public.task_labels (
+create table if not exists donet.task_labels (
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  task_id uuid not null references public.tasks (id) on delete cascade,
-  label_id uuid not null references public.labels (id) on delete cascade,
+  task_id uuid not null references donet.tasks (id) on delete cascade,
+  label_id uuid not null references donet.labels (id) on delete cascade,
   primary key (task_id, label_id)
 );
 
-create index if not exists task_labels_label_id_idx on public.task_labels (label_id);
+create index if not exists task_labels_label_id_idx on donet.task_labels (label_id);
 
-alter table public.task_labels enable row level security;
+alter table donet.task_labels enable row level security;
 
-drop policy if exists "task_labels_select_own" on public.task_labels;
-create policy "task_labels_select_own" on public.task_labels
+drop policy if exists "task_labels_select_own" on donet.task_labels;
+create policy "task_labels_select_own" on donet.task_labels
   for select to authenticated using ((select auth.uid()) = user_id);
 
-drop policy if exists "task_labels_insert_own" on public.task_labels;
-create policy "task_labels_insert_own" on public.task_labels
+drop policy if exists "task_labels_insert_own" on donet.task_labels;
+create policy "task_labels_insert_own" on donet.task_labels
   for insert to authenticated with check ((select auth.uid()) = user_id);
 
-drop policy if exists "task_labels_delete_own" on public.task_labels;
-create policy "task_labels_delete_own" on public.task_labels
+drop policy if exists "task_labels_delete_own" on donet.task_labels;
+create policy "task_labels_delete_own" on donet.task_labels
   for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Cuándo se completó cada tarea (para la vista Completadas y las estadísticas).
 -- Las completadas antes de existir esta columna se quedan sin fecha.
-alter table public.tasks add column if not exists completed_at timestamptz;
+alter table donet.tasks add column if not exists completed_at timestamptz;
 
 -- Si una tarea muestra sus subtareas completadas (por defecto se ocultan; se elige en cada tarea).
 -- Sustituye a hide_done_subtasks, que ya no se usa.
-alter table public.tasks add column if not exists show_done_subtasks boolean not null default false;
+alter table donet.tasks add column if not exists show_done_subtasks boolean not null default false;
 
 -- Si una tarea tiene sus subtareas plegadas en la lista (se elige en cada tarea).
-alter table public.tasks add column if not exists collapsed boolean not null default false;
+alter table donet.tasks add column if not exists collapsed boolean not null default false;
 
 -- ─── Compra compartida ──────────────────────────────────────────────────────
 -- Un hogar agrupa a varias personas que comparten la lista de la compra.
 -- Crear un hogar y unirse a uno se hace con funciones (más abajo), no con
 -- inserts directos, para que nadie pueda meterse en un hogar ajeno.
 
-create table if not exists public.households (
+create table if not exists donet.households (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   created_by uuid not null default auth.uid() references auth.users (id) on delete cascade,
   created_at timestamptz not null default now()
 );
 
-create table if not exists public.household_members (
-  household_id uuid not null references public.households (id) on delete cascade,
+create table if not exists donet.household_members (
+  household_id uuid not null references donet.households (id) on delete cascade,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   display_name text not null,
   joined_at timestamptz not null default now(),
   primary key (household_id, user_id)
 );
 
-create index if not exists household_members_user_id_idx on public.household_members (user_id);
+create index if not exists household_members_user_id_idx on donet.household_members (user_id);
 
 -- Invitaciones: un código que caduca a los 7 días y se comparte como enlace.
-create table if not exists public.household_invites (
+create table if not exists donet.household_invites (
   code text primary key,
-  household_id uuid not null references public.households (id) on delete cascade,
+  household_id uuid not null references donet.households (id) on delete cascade,
   created_by uuid not null default auth.uid() references auth.users (id) on delete cascade,
   expires_at timestamptz not null default now() + interval '7 days'
 );
 
-create table if not exists public.shopping_items (
+create table if not exists donet.shopping_items (
   id uuid primary key default gen_random_uuid(),
-  household_id uuid not null references public.households (id) on delete cascade,
+  household_id uuid not null references donet.households (id) on delete cascade,
   name text not null,
   quantity text,
   note text,
@@ -214,14 +236,14 @@ create table if not exists public.shopping_items (
   created_at timestamptz not null default now()
 );
 
-create index if not exists shopping_items_household_id_idx on public.shopping_items (household_id);
+create index if not exists shopping_items_household_id_idx on donet.shopping_items (household_id);
 
 -- Sección del súper de cada artículo (src/lib/sections.ts). Vacía = sin clasificar («Otros»).
-alter table public.shopping_items add column if not exists section text;
+alter table donet.shopping_items add column if not exists section text;
 
 -- Lo que cada hogar ha corregido a mano: «pienso» va en Mascotas. Manda sobre el diccionario.
-create table if not exists public.shopping_section_memory (
-  household_id uuid not null references public.households (id) on delete cascade,
+create table if not exists donet.shopping_section_memory (
+  household_id uuid not null references donet.households (id) on delete cascade,
   item_key text not null,
   section text not null,
   updated_at timestamptz not null default now(),
@@ -230,9 +252,9 @@ create table if not exists public.shopping_section_memory (
 
 -- Historial: cada artículo que sale del carro con «Terminar compra». Sirve para
 -- saber cuándo se compró algo por última vez y cada cuánto se suele comprar.
-create table if not exists public.shopping_purchases (
+create table if not exists donet.shopping_purchases (
   id uuid primary key default gen_random_uuid(),
-  household_id uuid not null references public.households (id) on delete cascade,
+  household_id uuid not null references donet.households (id) on delete cascade,
   item_key text not null,
   name text not null,
   bought_by uuid references auth.users (id) on delete set null,
@@ -240,11 +262,11 @@ create table if not exists public.shopping_purchases (
 );
 
 create index if not exists shopping_purchases_item_idx
-  on public.shopping_purchases (household_id, item_key, bought_at desc);
+  on donet.shopping_purchases (household_id, item_key, bought_at desc);
 
 -- ¿La persona conectada pertenece al hogar? Con security definer para que las
 -- reglas de household_members no se llamen a sí mismas.
-create or replace function public.is_household_member(h uuid)
+create or replace function donet.is_household_member(h uuid)
 returns boolean
 language sql
 stable
@@ -252,94 +274,94 @@ security definer
 set search_path = ''
 as $$
   select exists (
-    select 1 from public.household_members m
+    select 1 from donet.household_members m
     where m.household_id = h and m.user_id = (select auth.uid())
   );
 $$;
 
-alter table public.households enable row level security;
-alter table public.household_members enable row level security;
-alter table public.household_invites enable row level security;
-alter table public.shopping_items enable row level security;
-alter table public.shopping_section_memory enable row level security;
-alter table public.shopping_purchases enable row level security;
+alter table donet.households enable row level security;
+alter table donet.household_members enable row level security;
+alter table donet.household_invites enable row level security;
+alter table donet.shopping_items enable row level security;
+alter table donet.shopping_section_memory enable row level security;
+alter table donet.shopping_purchases enable row level security;
 
 -- Hogares: los ven y renombran sus miembros.
-drop policy if exists "households_select_member" on public.households;
-create policy "households_select_member" on public.households
-  for select to authenticated using (public.is_household_member(id));
+drop policy if exists "households_select_member" on donet.households;
+create policy "households_select_member" on donet.households
+  for select to authenticated using (donet.is_household_member(id));
 
-drop policy if exists "households_update_member" on public.households;
-create policy "households_update_member" on public.households
+drop policy if exists "households_update_member" on donet.households;
+create policy "households_update_member" on donet.households
   for update to authenticated
-  using (public.is_household_member(id))
-  with check (public.is_household_member(id));
+  using (donet.is_household_member(id))
+  with check (donet.is_household_member(id));
 
 -- Miembros: cada uno ve a los de sus hogares, cambia su nombre y puede salir.
-drop policy if exists "household_members_select" on public.household_members;
-create policy "household_members_select" on public.household_members
-  for select to authenticated using (public.is_household_member(household_id));
+drop policy if exists "household_members_select" on donet.household_members;
+create policy "household_members_select" on donet.household_members
+  for select to authenticated using (donet.is_household_member(household_id));
 
-drop policy if exists "household_members_update_self" on public.household_members;
-create policy "household_members_update_self" on public.household_members
+drop policy if exists "household_members_update_self" on donet.household_members;
+create policy "household_members_update_self" on donet.household_members
   for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "household_members_delete_self" on public.household_members;
-create policy "household_members_delete_self" on public.household_members
+drop policy if exists "household_members_delete_self" on donet.household_members;
+create policy "household_members_delete_self" on donet.household_members
   for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Invitaciones: solo las ven los miembros (para unirse se usa una función).
-drop policy if exists "household_invites_select_member" on public.household_invites;
-create policy "household_invites_select_member" on public.household_invites
-  for select to authenticated using (public.is_household_member(household_id));
+drop policy if exists "household_invites_select_member" on donet.household_invites;
+create policy "household_invites_select_member" on donet.household_invites
+  for select to authenticated using (donet.is_household_member(household_id));
 
 -- Artículos: todo el hogar los ve y los cambia.
-drop policy if exists "shopping_items_select_member" on public.shopping_items;
-create policy "shopping_items_select_member" on public.shopping_items
-  for select to authenticated using (public.is_household_member(household_id));
+drop policy if exists "shopping_items_select_member" on donet.shopping_items;
+create policy "shopping_items_select_member" on donet.shopping_items
+  for select to authenticated using (donet.is_household_member(household_id));
 
-drop policy if exists "shopping_items_insert_member" on public.shopping_items;
-create policy "shopping_items_insert_member" on public.shopping_items
-  for insert to authenticated with check (public.is_household_member(household_id));
+drop policy if exists "shopping_items_insert_member" on donet.shopping_items;
+create policy "shopping_items_insert_member" on donet.shopping_items
+  for insert to authenticated with check (donet.is_household_member(household_id));
 
-drop policy if exists "shopping_items_update_member" on public.shopping_items;
-create policy "shopping_items_update_member" on public.shopping_items
+drop policy if exists "shopping_items_update_member" on donet.shopping_items;
+create policy "shopping_items_update_member" on donet.shopping_items
   for update to authenticated
-  using (public.is_household_member(household_id))
-  with check (public.is_household_member(household_id));
+  using (donet.is_household_member(household_id))
+  with check (donet.is_household_member(household_id));
 
-drop policy if exists "shopping_items_delete_member" on public.shopping_items;
-create policy "shopping_items_delete_member" on public.shopping_items
-  for delete to authenticated using (public.is_household_member(household_id));
+drop policy if exists "shopping_items_delete_member" on donet.shopping_items;
+create policy "shopping_items_delete_member" on donet.shopping_items
+  for delete to authenticated using (donet.is_household_member(household_id));
 
 -- Memoria de secciones: la comparte todo el hogar.
-drop policy if exists "shopping_section_memory_select_member" on public.shopping_section_memory;
-create policy "shopping_section_memory_select_member" on public.shopping_section_memory
-  for select to authenticated using (public.is_household_member(household_id));
+drop policy if exists "shopping_section_memory_select_member" on donet.shopping_section_memory;
+create policy "shopping_section_memory_select_member" on donet.shopping_section_memory
+  for select to authenticated using (donet.is_household_member(household_id));
 
-drop policy if exists "shopping_section_memory_insert_member" on public.shopping_section_memory;
-create policy "shopping_section_memory_insert_member" on public.shopping_section_memory
-  for insert to authenticated with check (public.is_household_member(household_id));
+drop policy if exists "shopping_section_memory_insert_member" on donet.shopping_section_memory;
+create policy "shopping_section_memory_insert_member" on donet.shopping_section_memory
+  for insert to authenticated with check (donet.is_household_member(household_id));
 
-drop policy if exists "shopping_section_memory_update_member" on public.shopping_section_memory;
-create policy "shopping_section_memory_update_member" on public.shopping_section_memory
+drop policy if exists "shopping_section_memory_update_member" on donet.shopping_section_memory;
+create policy "shopping_section_memory_update_member" on donet.shopping_section_memory
   for update to authenticated
-  using (public.is_household_member(household_id))
-  with check (public.is_household_member(household_id));
+  using (donet.is_household_member(household_id))
+  with check (donet.is_household_member(household_id));
 
 -- Historial de compras: lo ve y lo apunta todo el hogar.
-drop policy if exists "shopping_purchases_select_member" on public.shopping_purchases;
-create policy "shopping_purchases_select_member" on public.shopping_purchases
-  for select to authenticated using (public.is_household_member(household_id));
+drop policy if exists "shopping_purchases_select_member" on donet.shopping_purchases;
+create policy "shopping_purchases_select_member" on donet.shopping_purchases
+  for select to authenticated using (donet.is_household_member(household_id));
 
-drop policy if exists "shopping_purchases_insert_member" on public.shopping_purchases;
-create policy "shopping_purchases_insert_member" on public.shopping_purchases
-  for insert to authenticated with check (public.is_household_member(household_id));
+drop policy if exists "shopping_purchases_insert_member" on donet.shopping_purchases;
+create policy "shopping_purchases_insert_member" on donet.shopping_purchases
+  for insert to authenticated with check (donet.is_household_member(household_id));
 
 -- Crea un hogar y mete dentro a quien lo crea.
-create or replace function public.create_household(household_name text, member_name text)
+create or replace function donet.create_household(household_name text, member_name text)
 returns uuid
 language plpgsql
 security definer
@@ -350,14 +372,14 @@ declare
   h uuid;
 begin
   if uid is null then raise exception 'not_authenticated'; end if;
-  insert into public.households (name, created_by) values (trim(household_name), uid) returning id into h;
-  insert into public.household_members (household_id, user_id, display_name) values (h, uid, trim(member_name));
+  insert into donet.households (name, created_by) values (trim(household_name), uid) returning id into h;
+  insert into donet.household_members (household_id, user_id, display_name) values (h, uid, trim(member_name));
   return h;
 end;
 $$;
 
 -- Genera un código de invitación para un hogar del que se es miembro.
-create or replace function public.create_household_invite(h uuid)
+create or replace function donet.create_household_invite(h uuid)
 returns text
 language plpgsql
 security definer
@@ -366,22 +388,22 @@ as $$
 declare
   c text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10));
 begin
-  if not public.is_household_member(h) then raise exception 'not_member'; end if;
-  insert into public.household_invites (code, household_id, created_by) values (c, h, (select auth.uid()));
+  if not donet.is_household_member(h) then raise exception 'not_member'; end if;
+  insert into donet.household_invites (code, household_id, created_by) values (c, h, (select auth.uid()));
   return c;
 end;
 $$;
 
 -- Nombre del hogar de una invitación válida, para enseñarlo antes de unirse.
-create or replace function public.household_invite_info(invite_code text)
+create or replace function donet.household_invite_info(invite_code text)
 returns text
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select h.name from public.household_invites i
-  join public.households h on h.id = i.household_id
+  select h.name from donet.household_invites i
+  join donet.households h on h.id = i.household_id
   where i.code = upper(trim(invite_code)) and i.expires_at > now();
 $$;
 
@@ -389,7 +411,7 @@ $$;
 -- Cuando una lista con el nombre por defecto («Mi lista», «Mi lista 2»…) pasa a
 -- tener más de una persona, se llama «Compartida» (o «Compartida 2», «Compartida 3»…
 -- si alguno de sus miembros ya tiene una lista con ese nombre).
-create or replace function public.join_household(invite_code text, member_name text)
+create or replace function donet.join_household(invite_code text, member_name text)
 returns uuid
 language plpgsql
 security definer
@@ -402,49 +424,49 @@ declare
   candidate text;
 begin
   if uid is null then raise exception 'not_authenticated'; end if;
-  select household_id into h from public.household_invites
+  select household_id into h from donet.household_invites
   where code = upper(trim(invite_code)) and expires_at > now();
   if h is null then raise exception 'invalid_invite'; end if;
-  insert into public.household_members (household_id, user_id, display_name)
+  insert into donet.household_members (household_id, user_id, display_name)
   values (h, uid, trim(member_name))
   on conflict (household_id, user_id) do nothing;
 
-  if (select count(*) from public.household_members where household_id = h) > 1
-     and (select name from public.households where id = h) ~ '^Mi lista( [0-9]+)?$' then
+  if (select count(*) from donet.household_members where household_id = h) > 1
+     and (select name from donet.households where id = h) ~ '^Mi lista( [0-9]+)?$' then
     loop
       candidate := case when n = 1 then 'Compartida' else 'Compartida ' || n end;
       exit when not exists (
-        select 1 from public.households x
-        join public.household_members m on m.household_id = x.id
+        select 1 from donet.households x
+        join donet.household_members m on m.household_id = x.id
         where x.id <> h and x.name = candidate
-          and m.user_id in (select user_id from public.household_members where household_id = h)
+          and m.user_id in (select user_id from donet.household_members where household_id = h)
       );
       n := n + 1;
     end loop;
-    update public.households set name = candidate where id = h;
+    update donet.households set name = candidate where id = h;
   end if;
   return h;
 end;
 $$;
 
 -- Sale de una lista. Si no queda nadie, la lista y sus artículos se borran.
-create or replace function public.leave_household(h uuid)
+create or replace function donet.leave_household(h uuid)
 returns void
 language plpgsql
 security definer
 set search_path = ''
 as $$
 begin
-  delete from public.household_members where household_id = h and user_id = (select auth.uid());
-  if not exists (select 1 from public.household_members where household_id = h) then
-    delete from public.households where id = h;
+  delete from donet.household_members where household_id = h and user_id = (select auth.uid());
+  if not exists (select 1 from donet.household_members where household_id = h) then
+    delete from donet.households where id = h;
   end if;
 end;
 $$;
 
 -- Como mucho 3 listas por persona, para que la pantalla no se desborde y evitar abusos.
 -- Se comprueba al entrar en una lista (crearla o unirse); si ya se era miembro, no cuenta.
-create or replace function public.check_household_limit()
+create or replace function donet.check_household_limit()
 returns trigger
 language plpgsql
 security definer
@@ -452,46 +474,46 @@ set search_path = ''
 as $$
 begin
   if exists (
-    select 1 from public.household_members
+    select 1 from donet.household_members
     where household_id = new.household_id and user_id = new.user_id
   ) then
     return new;
   end if;
-  if (select count(*) from public.household_members where user_id = new.user_id) >= 3 then
+  if (select count(*) from donet.household_members where user_id = new.user_id) >= 3 then
     raise exception 'list_limit';
   end if;
   return new;
 end;
 $$;
 
-drop trigger if exists household_members_limit on public.household_members;
+drop trigger if exists household_members_limit on donet.household_members;
 create trigger household_members_limit
-  before insert on public.household_members
-  for each row execute function public.check_household_limit();
+  before insert on donet.household_members
+  for each row execute function donet.check_household_limit();
 
 -- Las listas nuevas se llaman «Mi lista» si no se dice otra cosa.
-alter table public.households alter column name set default 'Mi lista';
+alter table donet.households alter column name set default 'Mi lista';
 
 -- Solo con sesión iniciada.
-revoke execute on function public.create_household(text, text) from public, anon;
-revoke execute on function public.create_household_invite(uuid) from public, anon;
-revoke execute on function public.household_invite_info(text) from public, anon;
-revoke execute on function public.join_household(text, text) from public, anon;
-revoke execute on function public.leave_household(uuid) from public, anon;
-grant execute on function public.create_household(text, text) to authenticated;
-grant execute on function public.create_household_invite(uuid) to authenticated;
-grant execute on function public.household_invite_info(text) to authenticated;
-grant execute on function public.join_household(text, text) to authenticated;
-grant execute on function public.leave_household(uuid) to authenticated;
+revoke execute on function donet.create_household(text, text) from public, anon;
+revoke execute on function donet.create_household_invite(uuid) from public, anon;
+revoke execute on function donet.household_invite_info(text) from public, anon;
+revoke execute on function donet.join_household(text, text) from public, anon;
+revoke execute on function donet.leave_household(uuid) from public, anon;
+grant execute on function donet.create_household(text, text) to authenticated;
+grant execute on function donet.create_household_invite(uuid) to authenticated;
+grant execute on function donet.household_invite_info(text) to authenticated;
+grant execute on function donet.join_household(text, text) to authenticated;
+grant execute on function donet.leave_household(uuid) to authenticated;
 
 -- Cambios en tiempo real de la lista para todos los miembros.
 do $$
 begin
   if not exists (
     select 1 from pg_publication_tables
-    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'shopping_items'
+    where pubname = 'supabase_realtime' and schemaname = 'donet' and tablename = 'shopping_items'
   ) then
-    alter publication supabase_realtime add table public.shopping_items;
+    alter publication supabase_realtime add table donet.shopping_items;
   end if;
 end;
 $$;
@@ -513,7 +535,7 @@ create extension if not exists http with schema extensions;
 
 -- Cuentas de Google conectadas. needs_reauth: Google ha retirado el permiso y
 -- hay que volver a conectarla.
-create table if not exists public.google_accounts (
+create table if not exists donet.google_accounts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   email text not null,
@@ -522,28 +544,28 @@ create table if not exists public.google_accounts (
   unique (user_id, email)
 );
 
-alter table public.google_accounts enable row level security;
+alter table donet.google_accounts enable row level security;
 
-drop policy if exists "google_accounts_select_own" on public.google_accounts;
-create policy "google_accounts_select_own" on public.google_accounts
+drop policy if exists "google_accounts_select_own" on donet.google_accounts;
+create policy "google_accounts_select_own" on donet.google_accounts
   for select to authenticated using ((select auth.uid()) = user_id);
 
 -- Las cuentas se crean y se quitan con google_connect y google_disconnect.
 
 -- Tokens de cada cuenta: sin políticas, así que solo los leen las funciones de abajo.
-create table if not exists public.google_tokens (
-  account_id uuid primary key references public.google_accounts (id) on delete cascade,
+create table if not exists donet.google_tokens (
+  account_id uuid primary key references donet.google_accounts (id) on delete cascade,
   refresh_token text not null,
   access_token text,
   expires_at timestamptz
 );
 
-alter table public.google_tokens enable row level security;
-revoke all on public.google_tokens from anon, authenticated;
+alter table donet.google_tokens enable row level security;
+revoke all on donet.google_tokens from anon, authenticated;
 
 -- Calendarios de cada cuenta y en qué secciones se ven sus eventos (vacío = en ninguna).
-create table if not exists public.google_calendars (
-  account_id uuid not null references public.google_accounts (id) on delete cascade,
+create table if not exists donet.google_calendars (
+  account_id uuid not null references donet.google_accounts (id) on delete cascade,
   calendar_id text not null,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   name text not null,
@@ -552,33 +574,33 @@ create table if not exists public.google_calendars (
   primary key (account_id, calendar_id)
 );
 
-create index if not exists google_calendars_user_id_idx on public.google_calendars (user_id);
+create index if not exists google_calendars_user_id_idx on donet.google_calendars (user_id);
 
-alter table public.google_calendars enable row level security;
+alter table donet.google_calendars enable row level security;
 
-drop policy if exists "google_calendars_select_own" on public.google_calendars;
-create policy "google_calendars_select_own" on public.google_calendars
+drop policy if exists "google_calendars_select_own" on donet.google_calendars;
+create policy "google_calendars_select_own" on donet.google_calendars
   for select to authenticated using ((select auth.uid()) = user_id);
 
-drop policy if exists "google_calendars_insert_own" on public.google_calendars;
-create policy "google_calendars_insert_own" on public.google_calendars
+drop policy if exists "google_calendars_insert_own" on donet.google_calendars;
+create policy "google_calendars_insert_own" on donet.google_calendars
   for insert to authenticated with check (
     (select auth.uid()) = user_id
-    and exists (select 1 from public.google_accounts a where a.id = account_id and a.user_id = (select auth.uid()))
+    and exists (select 1 from donet.google_accounts a where a.id = account_id and a.user_id = (select auth.uid()))
   );
 
-drop policy if exists "google_calendars_update_own" on public.google_calendars;
-create policy "google_calendars_update_own" on public.google_calendars
+drop policy if exists "google_calendars_update_own" on donet.google_calendars;
+create policy "google_calendars_update_own" on donet.google_calendars
   for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "google_calendars_delete_own" on public.google_calendars;
-create policy "google_calendars_delete_own" on public.google_calendars
+drop policy if exists "google_calendars_delete_own" on donet.google_calendars;
+create policy "google_calendars_delete_own" on donet.google_calendars
   for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Un secreto guardado en Vault (o null si no está).
-create or replace function public.google_secret(secret_name text)
+create or replace function donet.google_secret(secret_name text)
 returns text
 language sql
 stable
@@ -588,22 +610,22 @@ as $$
   select decrypted_secret from vault.decrypted_secrets where name = secret_name limit 1;
 $$;
 
-revoke execute on function public.google_secret(text) from public, anon, authenticated;
+revoke execute on function donet.google_secret(text) from public, anon, authenticated;
 
 -- El ID de cliente es público (va en la dirección de Google); null = sin configurar.
-create or replace function public.google_client_id()
+create or replace function donet.google_client_id()
 returns text
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select public.google_secret('google_client_id');
+  select donet.google_secret('google_client_id');
 $$;
 
 -- Cambia el código que devuelve Google al conectar una cuenta por sus tokens y
 -- guarda la cuenta. Devuelve su id.
-create or replace function public.google_connect(code text, redirect_uri text)
+create or replace function donet.google_connect(code text, redirect_uri text)
 returns uuid
 language plpgsql
 security definer
@@ -611,8 +633,8 @@ set search_path = ''
 as $$
 declare
   uid uuid := auth.uid();
-  cid text := public.google_secret('google_client_id');
-  csecret text := public.google_secret('google_client_secret');
+  cid text := donet.google_secret('google_client_id');
+  csecret text := donet.google_secret('google_client_secret');
   res extensions.http_response;
   tok jsonb;
   info jsonb;
@@ -653,17 +675,17 @@ begin
   end if;
   info := res.content::jsonb;
 
-  insert into public.google_accounts (user_id, email, needs_reauth)
+  insert into donet.google_accounts (user_id, email, needs_reauth)
   values (uid, info ->> 'email', false)
   on conflict (user_id, email) do update set needs_reauth = false
   returning id into acc;
 
   if tok ->> 'refresh_token' is null
-     and not exists (select 1 from public.google_tokens where account_id = acc) then
+     and not exists (select 1 from donet.google_tokens where account_id = acc) then
     raise exception 'google_no_refresh_token';
   end if;
 
-  insert into public.google_tokens (account_id, refresh_token, access_token, expires_at)
+  insert into donet.google_tokens (account_id, refresh_token, access_token, expires_at)
   values (
     acc,
     tok ->> 'refresh_token',
@@ -671,7 +693,7 @@ begin
     now() + make_interval(secs => (tok ->> 'expires_in')::int)
   )
   on conflict (account_id) do update set
-    refresh_token = coalesce(excluded.refresh_token, public.google_tokens.refresh_token),
+    refresh_token = coalesce(excluded.refresh_token, donet.google_tokens.refresh_token),
     access_token = excluded.access_token,
     expires_at = excluded.expires_at;
 
@@ -682,21 +704,21 @@ $$;
 -- Token de acceso (válido como mucho una hora) para leer los calendarios de una
 -- cuenta desde el navegador. Lo renueva si va a caducar. Si Google ya no da
 -- permiso, marca la cuenta y devuelve {"error": "reauth"}.
-create or replace function public.google_access_token(account uuid)
+create or replace function donet.google_access_token(account uuid)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  tk public.google_tokens;
+  tk donet.google_tokens;
   res extensions.http_response;
   tok jsonb;
   new_expires timestamptz;
 begin
   select t.* into tk
-  from public.google_tokens t
-  join public.google_accounts a on a.id = t.account_id
+  from donet.google_tokens t
+  join donet.google_accounts a on a.id = t.account_id
   where t.account_id = google_access_token.account and a.user_id = (select auth.uid());
   if not found then
     raise exception 'google_account_not_found';
@@ -710,12 +732,12 @@ begin
     'https://oauth2.googleapis.com/token',
     'grant_type=refresh_token'
       || '&refresh_token=' || extensions.urlencode(tk.refresh_token)
-      || '&client_id=' || extensions.urlencode(public.google_secret('google_client_id'))
-      || '&client_secret=' || extensions.urlencode(public.google_secret('google_client_secret')),
+      || '&client_id=' || extensions.urlencode(donet.google_secret('google_client_id'))
+      || '&client_secret=' || extensions.urlencode(donet.google_secret('google_client_secret')),
     'application/x-www-form-urlencoded'
   );
   if res.status in (400, 401) then
-    update public.google_accounts set needs_reauth = true where id = tk.account_id;
+    update donet.google_accounts set needs_reauth = true where id = tk.account_id;
     return jsonb_build_object('error', 'reauth');
   end if;
   if res.status <> 200 then
@@ -724,12 +746,12 @@ begin
   tok := res.content::jsonb;
   new_expires := now() + make_interval(secs => (tok ->> 'expires_in')::int);
 
-  update public.google_tokens set
+  update donet.google_tokens set
     access_token = tok ->> 'access_token',
     expires_at = new_expires,
     refresh_token = coalesce(tok ->> 'refresh_token', refresh_token)
   where account_id = tk.account_id;
-  update public.google_accounts set needs_reauth = false where id = tk.account_id and needs_reauth;
+  update donet.google_accounts set needs_reauth = false where id = tk.account_id and needs_reauth;
 
   return jsonb_build_object('access_token', tok ->> 'access_token', 'expires_at', new_expires);
 end;
@@ -737,7 +759,7 @@ $$;
 
 -- Quita una cuenta: retira el permiso en Google (si se puede) y borra la cuenta,
 -- sus tokens y sus calendarios.
-create or replace function public.google_disconnect(account uuid)
+create or replace function donet.google_disconnect(account uuid)
 returns void
 language plpgsql
 security definer
@@ -747,8 +769,8 @@ declare
   rt text;
 begin
   select t.refresh_token into rt
-  from public.google_tokens t
-  join public.google_accounts a on a.id = t.account_id
+  from donet.google_tokens t
+  join donet.google_accounts a on a.id = t.account_id
   where t.account_id = google_disconnect.account and a.user_id = (select auth.uid());
 
   if rt is not null then
@@ -763,15 +785,15 @@ begin
     end;
   end if;
 
-  delete from public.google_accounts where id = google_disconnect.account and user_id = (select auth.uid());
+  delete from donet.google_accounts where id = google_disconnect.account and user_id = (select auth.uid());
 end;
 $$;
 
-revoke execute on function public.google_client_id() from public, anon;
-revoke execute on function public.google_connect(text, text) from public, anon;
-revoke execute on function public.google_access_token(uuid) from public, anon;
-revoke execute on function public.google_disconnect(uuid) from public, anon;
-grant execute on function public.google_client_id() to authenticated;
-grant execute on function public.google_connect(text, text) to authenticated;
-grant execute on function public.google_access_token(uuid) to authenticated;
-grant execute on function public.google_disconnect(uuid) to authenticated;
+revoke execute on function donet.google_client_id() from public, anon;
+revoke execute on function donet.google_connect(text, text) from public, anon;
+revoke execute on function donet.google_access_token(uuid) from public, anon;
+revoke execute on function donet.google_disconnect(uuid) from public, anon;
+grant execute on function donet.google_client_id() to authenticated;
+grant execute on function donet.google_connect(text, text) to authenticated;
+grant execute on function donet.google_access_token(uuid) to authenticated;
+grant execute on function donet.google_disconnect(uuid) to authenticated;

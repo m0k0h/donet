@@ -7,7 +7,12 @@ const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 // La sesión se guarda en cookies: en local, las cookies de localhost valen para
 // todos los puertos, así que una sola sesión sirve para main y cada worktree.
 // Sin variables de entorno es null y la app muestra la pantalla de configuración.
-export const supabase = url && key ? createBrowserClient(url, key) : null;
+// Las tablas y funciones de doneT viven en su propio esquema, `donet` (el proyecto
+// de Supabase se comparte con otras apps); tiene que estar en Settings → API →
+// Exposed schemas. El inicio de sesión (esquema `auth`) no cambia.
+export const DB_SCHEMA = "donet";
+
+export const supabase = url && key ? createBrowserClient(url, key, { db: { schema: DB_SCHEMA } }) : null;
 
 type Row = {
   id: string;

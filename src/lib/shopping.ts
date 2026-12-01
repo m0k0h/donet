@@ -1,6 +1,6 @@
 import type { RealtimePostgresChangesPayload } from "@supabase/supabase-js";
 import { isSectionId, itemKey, type SectionId, type SectionMemory } from "./sections";
-import { supabase } from "./supabase";
+import { DB_SCHEMA, supabase } from "./supabase";
 
 // Una lista de la compra. Empieza como «Mi lista»; al compartirla pasa a «Compartida».
 export type Household = { id: string; name: string; memberCount: number };
@@ -331,7 +331,7 @@ export function subscribeItems(on: {
 }) {
   const channel = supabase!
     .channel(`shopping:${crypto.randomUUID()}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "shopping_items" }, (p: RealtimePostgresChangesPayload<ItemRow>) => {
+    .on("postgres_changes", { event: "*", schema: DB_SCHEMA, table: "shopping_items" }, (p: RealtimePostgresChangesPayload<ItemRow>) => {
       if (p.eventType === "DELETE") {
         if (p.old.id) on.remove(p.old.id);
       } else {

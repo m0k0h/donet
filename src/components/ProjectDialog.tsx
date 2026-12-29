@@ -81,23 +81,24 @@ export default function ProjectDialog({
           </label>
         )}
 
+        {/* Bloque aparte, con su propio fondo, para no confundir sus botones con los del formulario. */}
         {share && (
-          <section className="border-t border-line pt-1">
+          <section className="rounded-xl bg-sunk">
             <button
               type="button"
               onClick={() => setShareOpen((o) => !o)}
               aria-expanded={shareOpen}
-              className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold text-ink-soft hover:bg-track"
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3.5 text-left text-sm font-semibold text-ink-soft hover:bg-track"
             >
               <span className="flex-1">Compartir</span>
               <span className="font-medium text-muted">{share.summary}</span>
               <ChevronIcon size={16} open={shareOpen} />
             </button>
-            {shareOpen && <div className="pt-2">{share.panel}</div>}
+            {shareOpen && <div className="border-t border-line px-3.5 pb-3.5 pt-3">{share.panel}</div>}
           </section>
         )}
 
-        <div className="flex items-center justify-end gap-2 pt-1">
+        <div className={`flex items-center justify-end gap-2 ${share ? "border-t border-line pt-4" : "pt-1"}`}>
           {project && onDelete && (
             <button
               type="button"

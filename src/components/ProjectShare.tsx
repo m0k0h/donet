@@ -60,7 +60,7 @@ function PeopleList({
           <span className="min-w-0 flex-1 truncate">
             {m.name}
             {m.userId === me && <span className="text-muted"> (tú)</span>}
-            {m.userId === project.ownerId && <span className="text-sm text-muted"> · lo creó</span>}
+            {m.userId === project.ownerId && <span className="text-sm text-muted"> · Propietario</span>}
           </span>
           {onRemove && m.userId !== me && (
             <button type="button" onClick={() => onRemove(m)} className={btnGhost}>
@@ -134,7 +134,7 @@ export function SharePanel({
           value={link || "Creando enlace…"}
           aria-label="Enlace para compartir"
           onFocus={(e) => e.target.select()}
-          className={`${fieldClass} text-sm`}
+          className={`${fieldClass.replace("bg-sunk", "bg-bg")} text-sm`}
         />
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">

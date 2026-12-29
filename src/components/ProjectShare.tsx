@@ -22,7 +22,7 @@ function Avatar({ name, ring }: { name: string; ring?: boolean }) {
 }
 
 // Caritas de las personas de un proyecto compartido, para la cabecera (como en la
-// Compra). Abre la gestión: a quien lo creó, en Editar; al resto, su ventana.
+// Compra). Abren la lista de personas; compartir se gestiona desde Editar.
 export function SharedAvatars({ people, onClick }: { people: ProjectMember[]; onClick: () => void }) {
   return (
     <button
@@ -165,7 +165,9 @@ export function SharePanel({
   );
 }
 
-// Para quien se ha unido a un proyecto ajeno: quién está, en qué sección le sale y salir.
+// Quién está en un proyecto compartido (desde las caritas de la cabecera). Quien se
+// ha unido elige además en qué sección le sale y puede salir; quien es propietario
+// invita o quita personas desde Editar proyecto.
 export function ProjectPeopleDialog({
   project,
   people,
@@ -181,38 +183,46 @@ export function ProjectPeopleDialog({
   onLeave: () => void;
   onClose: () => void;
 }) {
+  const owner = project.ownerId === me;
   const mine = people.find((m) => m.userId === me);
   return (
     <Dialog title={`Personas de «${project.name}»`} onClose={onClose}>
       <PeopleList project={project} people={people} me={me} />
-      <div className="flex flex-col gap-4 border-t border-line pt-4">
-        <label className={labelClass}>
-          Te sale en
-          <Select value={mine?.space ?? project.space} onChange={(e) => onSpace(e.target.value as Space)}>
-            {SPACES.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <p className="text-sm text-ink-soft">
-          Solo quien creó el proyecto puede renombrarlo, borrarlo o crear subproyectos. Tus etiquetas en sus tareas solo
-          las ves tú.
+      {owner ? (
+        <p className="border-t border-line pt-4 text-sm text-ink-soft">
+          Para invitar a alguien más, quitar a alguien o dejar de compartirlo, usa el lápiz (Editar proyecto →
+          Compartir).
         </p>
-        <div className="flex justify-start">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onLeave();
-            }}
-            className={btnDanger}
-          >
-            Salir del proyecto
-          </button>
+      ) : (
+        <div className="flex flex-col gap-4 border-t border-line pt-4">
+          <label className={labelClass}>
+            Te sale en
+            <Select value={mine?.space ?? project.space} onChange={(e) => onSpace(e.target.value as Space)}>
+              {SPACES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <p className="text-sm text-ink-soft">
+            Solo quien es propietario puede renombrarlo, borrarlo o crear subproyectos. Tus etiquetas en sus tareas solo
+            las ves tú.
+          </p>
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLeave();
+              }}
+              className={btnDanger}
+            >
+              Salir del proyecto
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </Dialog>
   );
 }

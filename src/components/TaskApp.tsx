@@ -119,6 +119,7 @@ import {
   SwapIcon,
   TagIcon,
   TrashIcon,
+  UsersIcon,
   ViewIcon,
 } from "./icons";
 
@@ -372,8 +373,7 @@ function Tasks({ space }: { space: Space }) {
   const [taskDialog, setTaskDialog] = useState<TaskDraft | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   // Nuevo proyecto (con su padre, si se crea dentro de otro) o edición de uno existente.
-  // `share`: con Compartir desplegado (al llegar desde las caritas de la cabecera).
-  const [projectDialog, setProjectDialog] = useState<{ parentId?: string; project?: Project; share?: boolean } | null>(null);
+  const [projectDialog, setProjectDialog] = useState<{ parentId?: string; project?: Project } | null>(null);
   // Móvil: la pantalla «Más» (cuenta, proyectos y etiquetas) y la ventana de Ajustes.
   const [more, setMore] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -1204,11 +1204,7 @@ function Tasks({ space }: { space: Space }) {
                     {peopleOf(project.id).length > 1 && (
                       <SharedAvatars
                         people={peopleOf(project.id)}
-                        onClick={() => {
-                          const root = rootProject(projects, project.id) ?? project;
-                          if (isOwner(root)) setProjectDialog({ project: root, share: true });
-                          else setSharing(root);
-                        }}
+                        onClick={() => setSharing(rootProject(projects, project.id) ?? project)}
                       />
                     )}
                     {isOwner(project) && (
@@ -1243,6 +1239,18 @@ function Tasks({ space }: { space: Space }) {
                       label: count === 0 ? "Todo hecho" : count === 1 ? "1 pendiente" : `${count} pendientes`,
                       empty: count === 0,
                     }
+              }
+              countLead={
+                project &&
+                peopleOf(project.id).length > 1 && (
+                  <span
+                    className="text-muted"
+                    title="Proyecto compartido"
+                    aria-label="Proyecto compartido"
+                  >
+                    <UsersIcon size={16} />
+                  </span>
+                )
               }
               countAside={listEmpty ? doneToggle : undefined}
               aside={
@@ -1507,7 +1515,6 @@ function Tasks({ space }: { space: Space }) {
           share={
             projectDialog.project && !projectDialog.project.parentId && userId
               ? {
-                  open: projectDialog.share,
                   summary: (() => {
                     const others = peopleOf(projectDialog.project.id).filter((m) => m.userId !== userId);
                     return others.length ? `Con ${others.map((m) => m.name).join(", ")}` : "Solo tú";

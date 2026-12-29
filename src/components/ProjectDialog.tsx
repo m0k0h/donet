@@ -24,15 +24,15 @@ export default function ProjectDialog({
   parentId?: string;
   project?: Project; // si viene, se está editando
   lockParent?: boolean; // compartido: no se puede meter dentro de otro proyecto
-  // Compartir (proyectos propios de primer nivel): plegado, salvo que se llegue desde las caritas.
-  share?: { summary: string; open?: boolean; panel: ReactNode };
+  // Compartir (proyectos propios de primer nivel), plegado.
+  share?: { summary: string; panel: ReactNode };
   onSave: (p: { name: string; color: string; parentId?: string }) => void;
   onDelete?: () => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(project?.name ?? "");
   const [color, setColor] = useState(project?.color ?? "gray");
-  const [shareOpen, setShareOpen] = useState(!!share?.open);
+  const [shareOpen, setShareOpen] = useState(false);
   const [parentId, setParentId] = useState(project ? (project.parentId ?? "") : (initialParent ?? ""));
 
   // Un proyecto no puede ir dentro de sí mismo ni de uno de sus subproyectos.

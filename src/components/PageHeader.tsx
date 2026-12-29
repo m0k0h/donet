@@ -9,6 +9,7 @@ export default function PageHeader({
   actions,
   context,
   count,
+  countLead,
   countAside,
   aside,
 }: {
@@ -21,6 +22,8 @@ export default function PageHeader({
   context?: ReactNode;
   // Etiqueta con lo pendiente: «3 pendientes», «Nada por comprar»…
   count?: { label: string; empty?: boolean };
+  // Algo pequeño justo antes de la etiqueta (p. ej. el icono de proyecto compartido).
+  countLead?: ReactNode;
   // Control pequeño justo al lado de la etiqueta (p. ej. mostrar completadas con «Todo hecho»).
   countAside?: ReactNode;
   // Control pequeño al final de la línea de abajo (p. ej. ocultar completadas).
@@ -38,6 +41,7 @@ export default function PageHeader({
       {(context || count || aside) && (
         <div className="flex min-h-6 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted">
           {context && <span className="min-w-0">{context}</span>}
+          {countLead}
           {count && (
             <span
               className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold ${

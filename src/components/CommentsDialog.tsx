@@ -39,6 +39,10 @@ export default function CommentsDialog({
 }) {
   const [body, setBody] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
+  // Con más de una línea, el campo ocupa todo el ancho y el botón baja debajo, a la
+  // derecha. Se queda así hasta vaciar el campo (si no, al ensancharse podría volver a
+  // caber en una línea y saltar de un diseño a otro).
+  const [multi, setMulti] = useState(false);
 
   // El campo crece con el texto (hasta un tope) y vuelve a una línea al enviar. La
   // barra de scroll solo aparece al pasar del tope: antes, un píxel de redondeo la
@@ -51,7 +55,10 @@ export default function CommentsDialog({
     const full = el.scrollHeight;
     el.style.height = `${Math.min(full, max)}px`;
     el.style.overflowY = full > max ? "auto" : "hidden";
-  }, [body]);
+    const oneLine = parseFloat(getComputedStyle(el).minHeight) || 40;
+    if (!body) setMulti(false);
+    else if (!multi && full > oneLine + 2) setMulti(true);
+  }, [body, multi]);
 
   function submit(e?: React.FormEvent) {
     e?.preventDefault();
@@ -97,10 +104,13 @@ export default function CommentsDialog({
         </ul>
       )}
 
-      {/* Campo tipo chat: el botón va dentro, abajo a la derecha, y el campo crece hacia arriba. */}
+      {/* Campo tipo chat: con una línea, el botón al lado; con más, el campo usa todo el
+          ancho y el botón va debajo, a la derecha. */}
       <form
         onSubmit={submit}
-        className="flex items-end gap-2 rounded-xl bg-sunk p-1 pl-3.5 focus-within:ring-2 focus-within:ring-accent"
+        className={`flex gap-2 rounded-xl bg-sunk p-1 pl-3.5 focus-within:ring-2 focus-within:ring-accent ${
+          multi ? "flex-col" : "items-end"
+        }`}
       >
         <textarea
           ref={field}
@@ -115,12 +125,14 @@ export default function CommentsDialog({
           placeholder="Escribe un comentario…"
           aria-label={`Nuevo comentario en ${task.title}`}
           rows={1}
-          className="block max-h-[30dvh] min-h-10 min-w-0 flex-1 resize-none overflow-y-hidden bg-transparent py-2 text-base leading-6 text-ink outline-none placeholder:text-muted"
+          className={`block max-h-[30dvh] min-h-10 min-w-0 resize-none ${multi ? "w-full pr-2.5" : "flex-1"} overflow-y-hidden bg-transparent py-2 text-base leading-6 text-ink outline-none placeholder:text-muted`}
         />
         <button
           type="submit"
           disabled={!body.trim()}
-          className="min-h-10 shrink-0 rounded-lg bg-accent px-4 text-sm font-bold text-white disabled:opacity-40"
+          className={`min-h-10 shrink-0 rounded-lg bg-accent px-4 text-sm font-bold text-white disabled:opacity-40 ${
+            multi ? "self-end" : ""
+          }`}
         >
           Comentar
         </button>

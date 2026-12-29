@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   SPACES,
@@ -16,7 +17,10 @@ import {
   loadLegacyTasks,
   localTasksUploaded,
   markLocalTasksUploaded,
+  placeShared,
   projectHex,
+  projectPeople,
+  rootProject,
   sameName,
   saveSpace,
   sortLabels,
@@ -29,6 +33,7 @@ import {
   type Label,
   type Priority,
   type Project,
+  type ProjectMember,
   type Selection,
   type Space,
   type Task,
@@ -41,6 +46,7 @@ import {
   deleteTask,
   fetchComments,
   fetchLabels,
+  fetchProjectMembers,
   fetchProjects,
   fetchTaskLabels,
   fetchTasks,
@@ -48,16 +54,26 @@ import {
   insertLabels,
   insertProject,
   insertTasks,
+  removeProjectMember,
   setCollapsed,
+  setProjectSpace,
   setShowDoneSubtasks,
   setTaskLabels,
   setTasksDone,
+  stopSharingProject,
+  subscribeShared,
   supabase,
   updateLabel,
   updateProject,
   updateTask,
 } from "@/lib/supabase";
 import { consumeOpenShopping, loadPendingInvite } from "@/lib/shopping";
+import {
+  clearPendingProjectInvite,
+  consumeOpenProject,
+  loadPendingProjectInvite,
+  requestOpenProject,
+} from "@/lib/projectInvite";
 import { consumeReopenSettings } from "@/lib/google";
 import { MAX_NAME_LENGTH, profileName, saveProfileName } from "@/lib/profile";
 import { EVENT_DAYS, EventList, eventsByDay, useCalendarEvents } from "./CalendarEvents";
@@ -76,6 +92,7 @@ import Logo from "./Logo";
 import PageHeader from "./PageHeader";
 import ProjectDialog from "./ProjectDialog";
 import ProjectTree from "./ProjectTree";
+import { JoinProjectDialog, ShareProjectDialog } from "./ProjectShare";
 import { Sentences } from "./Sentences";
 import SetupScreen from "./SetupScreen";
 import ShoppingPanel, { ShoppingNotice, useShopping } from "./ShoppingPanel";
@@ -102,6 +119,7 @@ import {
   SwapIcon,
   TagIcon,
   TrashIcon,
+  UsersIcon,
   ViewIcon,
 } from "./icons";
 
@@ -336,6 +354,13 @@ function Tasks({ space }: { space: Space }) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [labels, setLabels] = useState<Label[]>([]);
   const [taskLabels, setTaskLabelLinks] = useState<TaskLabel[]>([]);
+  // Personas de los proyectos compartidos que se ven (incluida quien los creó).
+  const [members, setMembers] = useState<ProjectMember[]>([]);
+  // Proyecto (de primer nivel) cuya ventana de compartir está abierta.
+  const [sharing, setSharing] = useState<Project | null>(null);
+  // Invitación a un proyecto que se está mirando (viene de /proyecto/?unirse=…).
+  const [joinCode, setJoinCode] = useState<string | null>(null);
+  const router = useRouter();
   // Nueva etiqueta o edición de una existente.
   const [labelDialog, setLabelDialog] = useState<{ label?: Label } | null>(null);
   // Tarea cuyos comentarios están abiertos.
@@ -353,7 +378,7 @@ function Tasks({ space }: { space: Space }) {
   const [more, setMore] = useState(false);
   const [settings, setSettings] = useState(false);
   // Confirmación pendiente antes de borrar algo.
-  const [confirm, setConfirm] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; message: string; label?: string; onConfirm: () => void } | null>(null);
   // undefined = comprobando sesión, null = sin sesión.
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [email, setEmail] = useState("");
@@ -435,6 +460,7 @@ function Tasks({ space }: { space: Space }) {
       setComments([]);
       setLabels([]);
       setTaskLabelLinks([]);
+      setMembers([]);
       setLoaded(false);
       return;
     }
@@ -445,11 +471,16 @@ function Tasks({ space }: { space: Space }) {
           await insertTasks(loadLegacyTasks());
           markLocalTasksUploaded();
         }
-        const [remoteTasks, remoteProjects] = await Promise.all([fetchTasks(), fetchProjects()]);
+        const remote = await fetchShared(userId);
         if (cancelled) return;
-        setTasks(remoteTasks);
-        setProjects(remoteProjects);
+        setTasks(remote.tasks);
+        setProjects(remote.projects);
+        setMembers(remote.members);
         setSyncError("");
+        // Tras unirse a un proyecto desde la otra sección, se abre aquí.
+        const open = consumeOpenProject();
+        if (open && remote.projects.some((p) => p.id === open)) setSelection({ kind: "project", id: open });
+        setJoinCode(loadPendingProjectInvite());
         // Los comentarios van aparte: si la tabla aún no existe, las tareas se ven igual.
         fetchComments()
           .then((c) => !cancelled && setComments(c))
@@ -472,14 +503,41 @@ function Tasks({ space }: { space: Space }) {
     };
   }, [userId]);
 
+  // Tareas, proyectos y personas de los proyectos compartidos, con cada proyecto
+  // compartido en la sección que ha elegido esta persona. Sin la tabla de personas
+  // (esquema sin actualizar), todo sigue como antes, sin compartir.
+  async function fetchShared(me: string) {
+    const [t, p, m] = await Promise.all([fetchTasks(), fetchProjects(), fetchProjectMembers().catch(() => [])]);
+    return { ...placeShared(p, t, m, me), members: m };
+  }
+
+  async function reloadShared() {
+    if (!userId) return;
+    const remote = await fetchShared(userId);
+    setTasks(remote.tasks);
+    setProjects(remote.projects);
+    setMembers(remote.members);
+  }
+
+  // Con algún proyecto compartido, los cambios del resto llegan al momento.
+  const hasShared = new Set(members.map((m) => m.projectId)).size < members.length;
+  useEffect(() => {
+    if (!userId || !hasShared) return;
+    return subscribeShared(() => {
+      reloadShared().catch(() => {});
+      fetchComments()
+        .then(setComments)
+        .catch(() => {});
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, hasShared]);
+
   // Guarda un cambio en la base de datos; si falla, vuelve al estado real del servidor.
   function sync(op: Promise<void>) {
     op.then(() => setSyncError("")).catch(async () => {
       setSyncError("No se ha podido guardar el cambio. Comprueba la conexión.");
       try {
-        const [remoteTasks, remoteProjects] = await Promise.all([fetchTasks(), fetchProjects()]);
-        setTasks(remoteTasks);
-        setProjects(remoteProjects);
+        await reloadShared();
         setComments(await fetchComments());
         const [l, links] = await Promise.all([fetchLabels(), fetchTaskLabels()]);
         setLabels(l);
@@ -756,7 +814,7 @@ function Tasks({ space }: { space: Space }) {
   }
 
   function createProject(p: { name: string; color: string; parentId?: string }) {
-    const created: Project = { id: crypto.randomUUID(), space, createdAt: Date.now(), ...p };
+    const created: Project = { id: crypto.randomUUID(), space, createdAt: Date.now(), ownerId: userId ?? undefined, ...p };
     setProjects((prev) => [...prev, created]);
     select({ kind: "project", id: created.id });
     sync(insertProject(created));
@@ -823,11 +881,90 @@ function Tasks({ space }: { space: Space }) {
   }
 
   function askRemoveProject(project: Project) {
+    const others = projectPeople(projects, members, project.id).length - 1;
     setConfirm({
       title: "Borrar proyecto",
-      message: `¿Borrar «${project.name}»? Se borrarán también sus subproyectos y todas sus tareas. No se puede deshacer.`,
+      message: `¿Borrar «${project.name}»? Se borrarán también sus subproyectos y todas sus tareas${
+        others > 0 ? `, también para ${others === 1 ? "la persona" : `las ${others} personas`} con quien lo compartes` : ""
+      }. No se puede deshacer.`,
       onConfirm: () => removeProject(project),
     });
+  }
+
+  // ─── Proyectos compartidos ───
+  // Solo quien creó un proyecto lo renombra, lo borra, crea subproyectos o lo comparte.
+  const isOwner = (p?: Project) => !!p && (!p.ownerId || p.ownerId === userId);
+  const peopleOf = (id?: string) => projectPeople(projects, members, id);
+
+  // Cambia en qué sección te sale un proyecto compartido (con sus subproyectos y tareas).
+  function changeSharedSpace(root: Project, s: Space) {
+    if (!userId) return;
+    const next = members.map((m) => (m.projectId === root.id && m.userId === userId ? { ...m, space: s } : m));
+    const placed = placeShared(projects, tasks, next, userId);
+    setMembers(next);
+    setProjects(placed.projects);
+    setTasks(placed.tasks);
+    sync(setProjectSpace(root.id, userId, s));
+  }
+
+  // Deja de ver un proyecto ajeno: se va de la lista con sus subproyectos y tareas.
+  function forgetProject(root: Project) {
+    const gone = new Set([root.id, ...descendantProjectIds(projects, root.id)]);
+    setProjects((prev) => prev.filter((p) => !gone.has(p.id)));
+    setTasks((prev) => prev.filter((t) => !t.projectId || !gone.has(t.projectId)));
+    setMembers((prev) => prev.filter((m) => m.projectId !== root.id));
+    setSelection(INBOX);
+  }
+
+  function askLeaveProject(root: Project) {
+    setConfirm({
+      title: "Salir del proyecto",
+      message: `¿Salir de «${root.name}»? Dejarás de ver el proyecto y todas sus tareas, también las que hayas añadido tú. Para volver necesitarás un enlace nuevo.`,
+      label: "Salir",
+      onConfirm: () => {
+        forgetProject(root);
+        sync(removeProjectMember(root.id, userId!));
+      },
+    });
+  }
+
+  function askRemoveMember(root: Project, m: ProjectMember) {
+    setConfirm({
+      title: `Quitar a ${m.name}`,
+      message: `${m.name} dejará de ver «${root.name}». Las tareas que haya añadido se quedan en el proyecto.`,
+      label: "Quitar",
+      onConfirm: () => {
+        setMembers((prev) => prev.filter((x) => !(x.projectId === root.id && x.userId === m.userId)));
+        sync(removeProjectMember(root.id, m.userId));
+      },
+    });
+  }
+
+  function askStopSharing(root: Project) {
+    setConfirm({
+      title: "Dejar de compartir",
+      message: `Nadie más verá «${root.name}» y los enlaces que hayas enviado dejarán de funcionar. Las tareas que hayan añadido se quedan en el proyecto.`,
+      label: "Dejar de compartir",
+      onConfirm: () => {
+        setMembers((prev) => prev.filter((m) => m.projectId !== root.id));
+        sync(stopSharingProject(root.id));
+      },
+    });
+  }
+
+  // Tras unirse a un proyecto (o abrir el enlace de uno que ya se ve), se abre.
+  async function joinedProject(id: string, s: Space) {
+    clearPendingProjectInvite();
+    setJoinCode(null);
+    try {
+      await reloadShared();
+    } catch {}
+    select({ kind: "project", id });
+    // En la otra sección: se va allí y se abre al llegar (por si la app se vuelve a montar).
+    if (s !== space) {
+      requestOpenProject(id);
+      router.push(spacePath(s));
+    }
   }
 
   // Al borrar una tarea se van también sus subtareas (la base de datos hace lo mismo).
@@ -871,6 +1008,8 @@ function Tasks({ space }: { space: Space }) {
       projects={projects}
       selectedId={offScreen ? undefined : project?.id}
       pendingOf={(id) => pendingIn({ kind: "project", id })}
+      isShared={(id) => peopleOf(id).length > 1}
+      canAddIn={(id) => isOwner(projectById(id))}
       onSelect={(id) => select({ kind: "project", id })}
       onAdd={(parentId) => setProjectDialog({ parentId })}
     />
@@ -1060,14 +1199,31 @@ function Tasks({ space }: { space: Space }) {
               }
               actions={
                 (project && (
-                  <button
-                    onClick={() => setProjectDialog({ project })}
-                    aria-label={`Editar proyecto ${project.name}`}
-                    title="Editar proyecto"
-                    className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-track hover:text-ink"
-                  >
-                    <PencilIcon size={20} />
-                  </button>
+                  <>
+                    {/* Compartir: los proyectos propios de primer nivel; en los compartidos, ver quién está. */}
+                    {((!project.parentId && isOwner(project)) || peopleOf(project.id).length > 1) && (
+                      <button
+                        onClick={() => setSharing(rootProject(projects, project.id) ?? project)}
+                        aria-label={peopleOf(project.id).length > 1 ? `Personas de ${project.name}` : `Compartir ${project.name}`}
+                        title={peopleOf(project.id).length > 1 ? "Personas del proyecto" : "Compartir proyecto"}
+                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-track hover:text-ink ${
+                          peopleOf(project.id).length > 1 ? "text-accent" : "text-ink-soft"
+                        }`}
+                      >
+                        <UsersIcon size={20} />
+                      </button>
+                    )}
+                    {isOwner(project) && (
+                      <button
+                        onClick={() => setProjectDialog({ project })}
+                        aria-label={`Editar proyecto ${project.name}`}
+                        title="Editar proyecto"
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-track hover:text-ink"
+                      >
+                        <PencilIcon size={20} />
+                      </button>
+                    )}
+                  </>
                 )) ||
                 (label && (
                   <button
@@ -1348,12 +1504,46 @@ function Tasks({ space }: { space: Space }) {
       {projectDialog && (
         <ProjectDialog
           space={space}
-          projects={projects}
+          projects={projects.filter((p) => isOwner(p))}
+          lockParent={!!projectDialog.project && peopleOf(projectDialog.project.id).length > 1 && !projectDialog.project.parentId}
           parentId={projectDialog.parentId}
           project={projectDialog.project}
           onSave={(p) => (projectDialog.project ? saveProject(projectDialog.project, p) : createProject(p))}
           onDelete={projectDialog.project && (() => askRemoveProject(projectDialog.project!))}
           onClose={() => setProjectDialog(null)}
+        />
+      )}
+
+      {sharing && userId && (
+        <ShareProjectDialog
+          project={sharing}
+          people={peopleOf(sharing.id)}
+          me={userId}
+          myName={name}
+          onInvited={() =>
+            fetchProjectMembers()
+              .then(setMembers)
+              .catch(() => {})
+          }
+          onSpace={(s) => changeSharedSpace(sharing, s)}
+          onRemove={(m) => askRemoveMember(sharing, m)}
+          onLeave={() => askLeaveProject(sharing)}
+          onStopSharing={() => askStopSharing(sharing)}
+          onClose={() => setSharing(null)}
+        />
+      )}
+
+      {joinCode && loaded && (
+        <JoinProjectDialog
+          code={joinCode}
+          space={space}
+          defaultName={name}
+          accessible={(id) => projects.some((p) => p.id === id)}
+          onJoined={joinedProject}
+          onClose={() => {
+            clearPendingProjectInvite();
+            setJoinCode(null);
+          }}
         />
       )}
 
@@ -1381,6 +1571,8 @@ function Tasks({ space }: { space: Space }) {
         <CommentsDialog
           task={commentsTask}
           comments={comments.filter((c) => c.taskId === commentsTask.id)}
+          me={userId}
+          authorName={(id) => members.find((m) => m.userId === id)?.name}
           onAdd={(body) => addComment(commentsTask.id, body)}
           onRemove={askRemoveComment}
           onClose={() => setCommentsTaskId(null)}
@@ -1391,6 +1583,7 @@ function Tasks({ space }: { space: Space }) {
         <ConfirmDialog
           title={confirm.title}
           message={confirm.message}
+          confirmLabel={confirm.label}
           onConfirm={confirm.onConfirm}
           onClose={() => setConfirm(null)}
         />

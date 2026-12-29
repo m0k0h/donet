@@ -23,12 +23,16 @@ function when(ms: number) {
 export default function CommentsDialog({
   task,
   comments,
+  me,
+  authorName,
   onAdd,
   onRemove,
   onClose,
 }: {
   task: Task;
   comments: Comment[];
+  me?: string | null;
+  authorName?: (userId: string) => string | undefined; // en proyectos compartidos, quién escribió cada uno
   onAdd: (body: string) => void;
   onRemove: (c: Comment) => void;
   onClose: () => void;
@@ -58,23 +62,33 @@ export default function CommentsDialog({
 
       {comments.length > 0 && (
         <ul className="flex max-h-[45dvh] flex-col gap-2 overflow-y-auto">
-          {comments.map((c) => (
-            <li key={c.id} className="group flex items-start gap-2 rounded-xl bg-sunk py-2.5 pl-3.5 pr-1">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-xs font-semibold text-muted">{when(c.createdAt)}</span>
-                <p className="whitespace-pre-line break-words text-[15px]">{c.body}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onRemove(c)}
-                aria-label="Eliminar comentario"
-                title="Eliminar comentario"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:text-danger md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100"
-              >
-                <TrashIcon size={16} />
-              </button>
-            </li>
-          ))}
+          {comments.map((c) => {
+            const mine = !c.authorId || !me || c.authorId === me;
+            const author = mine ? undefined : (authorName?.(c.authorId!) ?? "Otra persona");
+            return (
+              <li key={c.id} className="group flex items-start gap-2 rounded-xl bg-sunk py-2.5 pl-3.5 pr-1">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-xs font-semibold text-muted">
+                    {author && <span className="text-ink-soft">{author} · </span>}
+                    {when(c.createdAt)}
+                  </span>
+                  <p className="whitespace-pre-line break-words text-[15px]">{c.body}</p>
+                </div>
+                {/* Cada persona solo borra sus comentarios. */}
+                {mine && (
+                  <button
+                    type="button"
+                    onClick={() => onRemove(c)}
+                    aria-label="Eliminar comentario"
+                    title="Eliminar comentario"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted hover:text-danger md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100"
+                  >
+                    <TrashIcon size={16} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
 

@@ -28,6 +28,12 @@ Está publicado en GitHub Pages: https://m0k0h.github.io/donet/
 - Todo se puede editar después: tareas (también moverlas de proyecto o sección, con sus subtareas) y proyectos
 - Las completadas se despliegan al final de cada lista con «Mostrar N completadas»
 
+### Proyectos compartidos
+- Los proyectos son privados. Un proyecto propio de primer nivel se puede compartir con un enlace (caduca en 7 días); al entrar, cada persona elige si le sale en Personal o en Laboral
+- Todas las personas ven el proyecto, sus subproyectos y sus tareas (también en Hoy y Próximo), y pueden añadir, editar, completar y comentar tareas. Los cambios del resto se ven al momento
+- Solo quien lo creó puede renombrarlo, borrarlo, crear subproyectos, quitar a alguien o dejar de compartirlo; el resto puede salir
+- Las etiquetas siguen siendo de cada persona. Una tarea que sale del proyecto (a la Entrada o a un proyecto privado) pasa a ser de quien la mueve
+
 ### Calendarios de Google
 - En Ajustes se conectan una o varias cuentas de Google (solo lectura) y, de cada calendario, se elige si sus eventos se ven en Personal, en Laboral o en las dos
 - Los eventos salen en **Hoy** y **Próximo**; pulsar uno lo abre en Google Calendar
@@ -76,7 +82,7 @@ Con worktrees, `main` usa el puerto 3000 y cada worktree el primero libre entre 
 
 Todo lo de doneT vive en su propio esquema, `donet`, no en `public`: el proyecto de Supabase se comparte con otras apps y cada una tiene el suyo.
 
-1. Ejecuta `supabase/schema.sql` en el SQL Editor del proyecto de Supabase (crea el esquema `donet` con las tablas de tareas, proyectos, etiquetas, comentarios, la compra compartida y las cuentas de Google, con seguridad por filas y tiempo real). Se puede volver a ejecutar sin perder datos cuando cambie.
+1. Ejecuta `supabase/schema.sql` en el SQL Editor del proyecto de Supabase (crea el esquema `donet` con las tablas de tareas, proyectos, etiquetas, comentarios, los proyectos y la compra compartidos y las cuentas de Google, con seguridad por filas y tiempo real). Se puede volver a ejecutar sin perder datos cuando cambie.
 2. En Supabase, Settings → API → **Exposed schemas**: añade `donet`. Sin esto la app no ve sus tablas.
 3. Copia `.env.example` a `.env.local` y rellena la clave publicable.
 
@@ -108,6 +114,7 @@ src/
     page.tsx            Dirección principal: portada sin sesión, o a la última sección con sesión
     [space]/page.tsx    /personal y /laboral: la app de tareas
     compra/             Entrada a la Compra y enlaces de invitación (/compra/?unirse=…)
+    proyecto/           Enlaces para unirse a un proyecto compartido (/proyecto/?unirse=…)
     google/             Vuelta de Google al conectar una cuenta
     privacidad/         Política de privacidad
     layout.tsx, globals.css
@@ -123,6 +130,7 @@ src/
     naturalDate.ts      Fechas y horas en lenguaje natural
     google.ts           Calendarios y eventos de Google
     shopping.ts         Listas de la compra
+    projectInvite.ts    Invitaciones a proyectos compartidos
     sections.ts         Secciones del súper y clasificación de artículos
     theme.ts            Modo claro y oscuro
 supabase/schema.sql     Esquema completo de la base de datos (esquema `donet`)

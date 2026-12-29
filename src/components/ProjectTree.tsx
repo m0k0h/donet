@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { childProjects, projectHex, type Project, type Space } from "@/lib/tasks";
-import { ChevronIcon, PlusIcon } from "./icons";
+import { ChevronIcon, PlusIcon, UsersIcon } from "./icons";
 
 // Árbol de proyectos de la sección. Cada proyecto se puede plegar si tiene hijos
 // y tiene un botón para crear un subproyecto dentro.
@@ -11,6 +11,8 @@ export default function ProjectTree({
   projects,
   selectedId,
   pendingOf,
+  isShared,
+  canAddIn,
   onSelect,
   onAdd,
 }: {
@@ -18,6 +20,8 @@ export default function ProjectTree({
   projects: Project[];
   selectedId?: string;
   pendingOf: (id: string) => number;
+  isShared: (id: string) => boolean;
+  canAddIn: (id: string) => boolean; // solo quien creó un proyecto le añade subproyectos
   onSelect: (id: string) => void;
   onAdd: (parentId?: string) => void;
 }) {
@@ -69,18 +73,25 @@ export default function ProjectTree({
                 >
                   <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: projectHex(p.color) }} />
                   <span className="truncate">{p.name}</span>
+                  {!p.parentId && isShared(p.id) && (
+                    <span className="shrink-0 text-muted" title="Compartido" aria-label="Compartido">
+                      <UsersIcon size={14} />
+                    </span>
+                  )}
                 </button>
                 <span className={`min-w-10 shrink-0 pl-2 pr-3.5 text-right text-[13px] group-hover/row:hidden group-has-[:focus-visible]/row:hidden ${active ? "" : "text-muted"}`}>
                   {pending || ""}
                 </span>
-                <button
-                  onClick={() => onAdd(p.id)}
-                  aria-label={`Nuevo proyecto dentro de ${p.name}`}
-                  title="Nuevo subproyecto"
-                  className="hidden h-11 w-11 shrink-0 place-items-center rounded-lg text-muted hover:text-ink group-hover/row:grid group-has-[:focus-visible]/row:grid"
-                >
-                  <PlusIcon size={16} />
-                </button>
+                {canAddIn(p.id) && (
+                  <button
+                    onClick={() => onAdd(p.id)}
+                    aria-label={`Nuevo proyecto dentro de ${p.name}`}
+                    title="Nuevo subproyecto"
+                    className="hidden h-11 w-11 shrink-0 place-items-center rounded-lg text-muted hover:text-ink group-hover/row:grid group-has-[:focus-visible]/row:grid"
+                  >
+                    <PlusIcon size={16} />
+                  </button>
+                )}
               </div>
               {open && branch(p.id, depth + 1)}
             </li>

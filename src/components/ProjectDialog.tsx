@@ -12,6 +12,7 @@ export default function ProjectDialog({
   projects,
   parentId: initialParent,
   project,
+  lockParent,
   onSave,
   onDelete,
   onClose,
@@ -20,6 +21,7 @@ export default function ProjectDialog({
   projects: Project[];
   parentId?: string;
   project?: Project; // si viene, se está editando
+  lockParent?: boolean; // compartido: no se puede meter dentro de otro proyecto
   onSave: (p: { name: string; color: string; parentId?: string }) => void;
   onDelete?: () => void;
   onClose: () => void;
@@ -54,19 +56,25 @@ export default function ProjectDialog({
 
         <ColorPicker value={color} onChange={setColor} />
 
-        <label className={labelClass}>
-          Dentro de
-          <Select value={parentId} onChange={(e) => setParentId(e.target.value)}>
-            <option value="">Ninguno (primer nivel)</option>
-            {flattenProjects(projects, space)
-              .filter(({ project: p }) => !excluded.has(p.id))
-              .map(({ project: p, depth }) => (
-                <option key={p.id} value={p.id}>
-                  {"   ".repeat(depth) + p.name}
-                </option>
-              ))}
-          </Select>
-        </label>
+        {lockParent ? (
+          <p className="text-sm text-ink-soft">
+            Está compartido, así que no se puede meter dentro de otro proyecto. Para moverlo, antes tienes que dejar de compartirlo.
+          </p>
+        ) : (
+          <label className={labelClass}>
+            Dentro de
+            <Select value={parentId} onChange={(e) => setParentId(e.target.value)}>
+              <option value="">Ninguno (primer nivel)</option>
+              {flattenProjects(projects, space)
+                .filter(({ project: p }) => !excluded.has(p.id))
+                .map(({ project: p, depth }) => (
+                  <option key={p.id} value={p.id}>
+                    {"   ".repeat(depth) + p.name}
+                  </option>
+                ))}
+            </Select>
+          </label>
+        )}
 
         <div className="flex items-center justify-end gap-2 pt-1">
           {project && onDelete && (

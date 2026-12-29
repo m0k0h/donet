@@ -35,26 +35,9 @@ create table if not exists donet.tasks (
 
 create index if not exists tasks_user_id_idx on donet.tasks (user_id);
 
--- Cada persona solo ve y modifica sus propias tareas.
+-- Cada persona ve y modifica sus propias tareas y las de los proyectos compartidos
+-- con ella. Las reglas están más abajo, en «Proyectos compartidos».
 alter table donet.tasks enable row level security;
-
-drop policy if exists "tasks_select_own" on donet.tasks;
-create policy "tasks_select_own" on donet.tasks
-  for select to authenticated using ((select auth.uid()) = user_id);
-
-drop policy if exists "tasks_insert_own" on donet.tasks;
-create policy "tasks_insert_own" on donet.tasks
-  for insert to authenticated with check ((select auth.uid()) = user_id);
-
-drop policy if exists "tasks_update_own" on donet.tasks;
-create policy "tasks_update_own" on donet.tasks
-  for update to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "tasks_delete_own" on donet.tasks;
-create policy "tasks_delete_own" on donet.tasks
-  for delete to authenticated using ((select auth.uid()) = user_id);
 
 -- Proyectos: cada uno pertenece a una sección y puede estar dentro de otro proyecto.
 -- Borrar un proyecto borra sus subproyectos y sus tareas.
@@ -72,23 +55,7 @@ create index if not exists projects_user_id_idx on donet.projects (user_id);
 
 alter table donet.projects enable row level security;
 
-drop policy if exists "projects_select_own" on donet.projects;
-create policy "projects_select_own" on donet.projects
-  for select to authenticated using ((select auth.uid()) = user_id);
-
-drop policy if exists "projects_insert_own" on donet.projects;
-create policy "projects_insert_own" on donet.projects
-  for insert to authenticated with check ((select auth.uid()) = user_id);
-
-drop policy if exists "projects_update_own" on donet.projects;
-create policy "projects_update_own" on donet.projects
-  for update to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "projects_delete_own" on donet.projects;
-create policy "projects_delete_own" on donet.projects
-  for delete to authenticated using ((select auth.uid()) = user_id);
+-- Reglas: más abajo, en «Proyectos compartidos».
 
 -- Tareas: proyecto (sin proyecto = Entrada), tarea madre (subtareas) y descripción.
 alter table donet.tasks add column if not exists project_id uuid references donet.projects (id) on delete cascade;
@@ -114,17 +81,7 @@ create index if not exists task_comments_task_id_idx on donet.task_comments (tas
 
 alter table donet.task_comments enable row level security;
 
-drop policy if exists "task_comments_select_own" on donet.task_comments;
-create policy "task_comments_select_own" on donet.task_comments
-  for select to authenticated using ((select auth.uid()) = user_id);
-
-drop policy if exists "task_comments_insert_own" on donet.task_comments;
-create policy "task_comments_insert_own" on donet.task_comments
-  for insert to authenticated with check ((select auth.uid()) = user_id);
-
-drop policy if exists "task_comments_delete_own" on donet.task_comments;
-create policy "task_comments_delete_own" on donet.task_comments
-  for delete to authenticated using ((select auth.uid()) = user_id);
+-- Reglas: más abajo, en «Proyectos compartidos».
 
 -- Etiquetas: cada sección tiene las suyas y el nombre no se repite (sin distinguir mayúsculas).
 create table if not exists donet.labels (
@@ -515,6 +472,351 @@ begin
   ) then
     alter publication supabase_realtime add table donet.shopping_items;
   end if;
+end;
+$$;
+
+-- ─── Proyectos compartidos ──────────────────────────────────────────────────
+-- Los proyectos son privados. Quien crea un proyecto de primer nivel puede
+-- compartirlo con un enlace (como las listas de la compra); al entrar, cada
+-- persona ve el proyecto, sus subproyectos y todas sus tareas, y puede crear,
+-- editar, completar y borrar tareas. Solo quien lo creó puede renombrarlo,
+-- borrarlo, crear subproyectos o dejar de compartirlo.
+--
+-- Cada persona elige si el proyecto le sale en Personal o en Laboral
+-- (project_members.space); en la app, las tareas de un proyecto van siempre en
+-- la sección del proyecto, así que tasks.space no importa en ellas.
+-- Las etiquetas siguen siendo de cada persona, también en tareas compartidas.
+
+-- Personas de un proyecto compartido, incluida quien lo creó (para tener su nombre).
+create table if not exists donet.project_members (
+  project_id uuid not null references donet.projects (id) on delete cascade,
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  display_name text not null,
+  space text not null default 'personal' check (space in ('personal', 'work')),
+  joined_at timestamptz not null default now(),
+  primary key (project_id, user_id)
+);
+
+create index if not exists project_members_user_id_idx on donet.project_members (user_id);
+
+-- Invitaciones: un código que caduca a los 7 días y se comparte como enlace.
+create table if not exists donet.project_invites (
+  code text primary key,
+  project_id uuid not null references donet.projects (id) on delete cascade,
+  created_by uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  expires_at timestamptz not null default now() + interval '7 days'
+);
+
+-- Proyecto de primer nivel del que cuelga un proyecto (él mismo si no tiene padre).
+-- Las funciones de aquí son security definer para que las reglas no se llamen a sí mismas.
+create or replace function donet.project_root(p uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with recursive up as (
+    select id, parent_id, 0 as depth from donet.projects where id = p
+    union all
+    select x.id, x.parent_id, up.depth + 1
+    from donet.projects x join up on x.id = up.parent_id
+    where up.depth < 50
+  )
+  select id from up where parent_id is null limit 1;
+$$;
+
+-- ¿El proyecto es de la persona conectada?
+create or replace function donet.owns_project(p uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from donet.projects where id = p and user_id = (select auth.uid()));
+$$;
+
+-- ¿La persona conectada puede ver y usar el proyecto? Si es suyo o si está en el
+-- proyecto de primer nivel del que cuelga.
+create or replace function donet.can_access_project(p uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select donet.owns_project(p) or exists (
+    select 1 from donet.project_members m
+    where m.project_id = donet.project_root(p) and m.user_id = (select auth.uid())
+  );
+$$;
+
+-- ¿El proyecto (o el de primer nivel del que cuelga) está compartido con alguien más?
+create or replace function donet.project_is_shared(p uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from donet.project_members m
+    join donet.projects r on r.id = m.project_id
+    where r.id = donet.project_root(p) and m.user_id <> r.user_id
+  );
+$$;
+
+-- ¿La persona conectada puede ver la tarea? Las de Entrada, solo quien las creó;
+-- las de un proyecto, todo el proyecto.
+create or replace function donet.can_access_task(t uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from donet.tasks x
+    where x.id = t
+      and case when x.project_id is null then x.user_id = (select auth.uid())
+               else donet.can_access_project(x.project_id) end
+  );
+$$;
+
+alter table donet.project_members enable row level security;
+alter table donet.project_invites enable row level security;
+
+-- Proyectos: los ven sus personas; solo quien los creó los cambia o los borra.
+-- Un proyecto nuevo solo puede ir dentro de uno propio.
+drop policy if exists "projects_select_own" on donet.projects;
+drop policy if exists "projects_select_access" on donet.projects;
+create policy "projects_select_access" on donet.projects
+  for select to authenticated using (donet.can_access_project(id));
+
+drop policy if exists "projects_insert_own" on donet.projects;
+create policy "projects_insert_own" on donet.projects
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and (parent_id is null or donet.owns_project(parent_id)));
+
+drop policy if exists "projects_update_own" on donet.projects;
+create policy "projects_update_own" on donet.projects
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id and (parent_id is null or donet.owns_project(parent_id)));
+
+drop policy if exists "projects_delete_own" on donet.projects;
+create policy "projects_delete_own" on donet.projects
+  for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- Un proyecto compartido no se puede meter dentro de otro: el resto perdería el acceso.
+create or replace function donet.keep_shared_projects_top()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.parent_id is not null and old.parent_id is null
+     and exists (select 1 from donet.project_members where project_id = old.id) then
+    raise exception 'shared_project';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists projects_keep_shared_top on donet.projects;
+create trigger projects_keep_shared_top
+  before update of parent_id on donet.projects
+  for each row execute function donet.keep_shared_projects_top();
+
+-- Tareas: las de Entrada, de quien las creó; las de un proyecto, de todo el proyecto.
+drop policy if exists "tasks_select_own" on donet.tasks;
+drop policy if exists "tasks_select_access" on donet.tasks;
+create policy "tasks_select_access" on donet.tasks
+  for select to authenticated
+  using (case when project_id is null then (select auth.uid()) = user_id else donet.can_access_project(project_id) end);
+
+drop policy if exists "tasks_insert_own" on donet.tasks;
+create policy "tasks_insert_own" on donet.tasks
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and (project_id is null or donet.can_access_project(project_id)));
+
+drop policy if exists "tasks_update_own" on donet.tasks;
+drop policy if exists "tasks_update_access" on donet.tasks;
+create policy "tasks_update_access" on donet.tasks
+  for update to authenticated
+  using (case when project_id is null then (select auth.uid()) = user_id else donet.can_access_project(project_id) end)
+  with check (case when project_id is null then (select auth.uid()) = user_id else donet.can_access_project(project_id) end);
+
+drop policy if exists "tasks_delete_own" on donet.tasks;
+drop policy if exists "tasks_delete_access" on donet.tasks;
+create policy "tasks_delete_access" on donet.tasks
+  for delete to authenticated
+  using (case when project_id is null then (select auth.uid()) = user_id else donet.can_access_project(project_id) end);
+
+-- Una tarea que sale de un proyecto compartido (a la Entrada o a un proyecto
+-- privado) pasa a ser de quien la mueve, y el resto deja de verla.
+create or replace function donet.claim_moved_task()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select auth.uid()) is not null
+     and new.project_id is distinct from old.project_id
+     and (new.project_id is null or not donet.project_is_shared(new.project_id)) then
+    new.user_id := (select auth.uid());
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists tasks_claim_moved on donet.tasks;
+create trigger tasks_claim_moved
+  before update of project_id on donet.tasks
+  for each row execute function donet.claim_moved_task();
+
+-- Comentarios: los ve quien ve la tarea; cada uno borra solo los suyos.
+drop policy if exists "task_comments_select_own" on donet.task_comments;
+drop policy if exists "task_comments_select_access" on donet.task_comments;
+create policy "task_comments_select_access" on donet.task_comments
+  for select to authenticated using (donet.can_access_task(task_id));
+
+drop policy if exists "task_comments_insert_own" on donet.task_comments;
+create policy "task_comments_insert_own" on donet.task_comments
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id and donet.can_access_task(task_id));
+
+drop policy if exists "task_comments_delete_own" on donet.task_comments;
+create policy "task_comments_delete_own" on donet.task_comments
+  for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- Personas: se ven entre ellas; cada una cambia su fila (nombre y sección) y puede
+-- salir; quien creó el proyecto puede quitar a cualquiera. Entrar, con join_project.
+drop policy if exists "project_members_select" on donet.project_members;
+create policy "project_members_select" on donet.project_members
+  for select to authenticated using (donet.can_access_project(project_id));
+
+drop policy if exists "project_members_update_self" on donet.project_members;
+create policy "project_members_update_self" on donet.project_members
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id and donet.can_access_project(project_id));
+
+drop policy if exists "project_members_delete" on donet.project_members;
+create policy "project_members_delete" on donet.project_members
+  for delete to authenticated
+  using ((select auth.uid()) = user_id or donet.owns_project(project_id));
+
+-- Invitaciones: solo las ven las personas del proyecto (para unirse se usa una función).
+drop policy if exists "project_invites_select" on donet.project_invites;
+create policy "project_invites_select" on donet.project_invites
+  for select to authenticated using (donet.can_access_project(project_id));
+
+-- Genera un enlace para compartir un proyecto propio de primer nivel. La primera
+-- vez apunta también a quien lo crea en project_members, con su nombre.
+create or replace function donet.create_project_invite(p uuid, member_name text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := (select auth.uid());
+  c text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10));
+  proj donet.projects;
+begin
+  select * into proj from donet.projects where id = p;
+  if proj.id is null or proj.user_id is distinct from uid then raise exception 'not_owner'; end if;
+  if proj.parent_id is not null then raise exception 'not_top_level'; end if;
+  insert into donet.project_members (project_id, user_id, display_name, space)
+  values (p, uid, trim(member_name), proj.space)
+  on conflict (project_id, user_id) do update set display_name = excluded.display_name;
+  insert into donet.project_invites (code, project_id, created_by) values (c, p, uid);
+  return c;
+end;
+$$;
+
+-- Proyecto de una invitación válida (nombre, quién invita y su id), para
+-- enseñarlo antes de unirse.
+create or replace function donet.project_invite_info(invite_code text)
+returns table (project_id uuid, project_name text, owner_name text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.id, p.name, coalesce(m.display_name, '')
+  from donet.project_invites i
+  join donet.projects p on p.id = i.project_id
+  left join donet.project_members m on m.project_id = p.id and m.user_id = p.user_id
+  where i.code = upper(trim(invite_code)) and i.expires_at > now();
+$$;
+
+-- Se une al proyecto de una invitación válida, en la sección elegida. Si ya
+-- estaba (o es quien lo creó), no cambia nada.
+create or replace function donet.join_project(invite_code text, member_name text, member_space text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := (select auth.uid());
+  p uuid;
+begin
+  if uid is null then raise exception 'not_authenticated'; end if;
+  select project_id into p from donet.project_invites
+  where code = upper(trim(invite_code)) and expires_at > now();
+  if p is null then raise exception 'invalid_invite'; end if;
+  if exists (select 1 from donet.projects where id = p and user_id = uid) then return p; end if;
+  insert into donet.project_members (project_id, user_id, display_name, space)
+  values (p, uid, trim(member_name), case when member_space = 'work' then 'work' else 'personal' end)
+  on conflict (project_id, user_id) do nothing;
+  return p;
+end;
+$$;
+
+-- Deja de compartir: salen todas las personas y caducan los enlaces. Las tareas
+-- que añadieron se quedan en el proyecto.
+create or replace function donet.stop_sharing_project(p uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not donet.owns_project(p) then raise exception 'not_owner'; end if;
+  delete from donet.project_members where project_id = p;
+  delete from donet.project_invites where project_id = p;
+end;
+$$;
+
+-- Solo con sesión iniciada.
+revoke execute on function donet.create_project_invite(uuid, text) from public, anon;
+revoke execute on function donet.project_invite_info(text) from public, anon;
+revoke execute on function donet.join_project(text, text, text) from public, anon;
+revoke execute on function donet.stop_sharing_project(uuid) from public, anon;
+grant execute on function donet.create_project_invite(uuid, text) to authenticated;
+grant execute on function donet.project_invite_info(text) to authenticated;
+grant execute on function donet.join_project(text, text, text) to authenticated;
+grant execute on function donet.stop_sharing_project(uuid) to authenticated;
+
+-- Cambios en tiempo real para quien tiene proyectos compartidos.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['tasks', 'projects', 'project_members'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'donet' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table donet.%I', t);
+    end if;
+  end loop;
 end;
 $$;
 

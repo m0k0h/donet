@@ -1,5 +1,6 @@
 import { createBrowserClient } from "@supabase/ssr";
-import type { Comment, Label, Priority, Project, Space, Task, TaskLabel } from "./tasks";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import type { Comment, Label, Priority, Project, ProjectMember, Space, Task, TaskLabel } from "./tasks";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -122,6 +123,7 @@ export async function deleteTask(id: string) {
 
 type ProjectRow = {
   id: string;
+  user_id: string;
   space: Space;
   parent_id: string | null;
   name: string;
@@ -132,7 +134,7 @@ type ProjectRow = {
 export async function fetchProjects(): Promise<Project[]> {
   const { data, error } = await supabase!
     .from("projects")
-    .select("id, space, parent_id, name, color, created_at")
+    .select("id, user_id, space, parent_id, name, color, created_at")
     .order("created_at");
   if (error) throw error;
   return (data as ProjectRow[]).map((r) => ({
@@ -142,6 +144,7 @@ export async function fetchProjects(): Promise<Project[]> {
     name: r.name,
     color: r.color,
     createdAt: Date.parse(r.created_at),
+    ownerId: r.user_id,
   }));
 }
 
@@ -171,17 +174,18 @@ export async function deleteProject(id: string) {
   if (error) throw error;
 }
 
-type CommentRow = { id: string; task_id: string; body: string; created_at: string };
+type CommentRow = { id: string; task_id: string; user_id: string; body: string; created_at: string };
 
 export async function fetchComments(): Promise<Comment[]> {
   const { data, error } = await supabase!
     .from("task_comments")
-    .select("id, task_id, body, created_at")
+    .select("id, task_id, user_id, body, created_at")
     .order("created_at");
   if (error) throw error;
   return (data as CommentRow[]).map((r) => ({
     id: r.id,
     taskId: r.task_id,
+    authorId: r.user_id,
     body: r.body,
     createdAt: Date.parse(r.created_at),
   }));
@@ -250,4 +254,83 @@ export async function setTaskLabels(taskId: string, labelIds: string[]) {
     .from("task_labels")
     .insert(labelIds.map((labelId) => ({ task_id: taskId, label_id: labelId })));
   if (insertError) throw insertError;
+}
+
+// ─── Proyectos compartidos ───────────────────────────────────────────────────
+
+// Personas de todos los proyectos compartidos que se ven. Si la tabla aún no
+// existe, la app sigue igual, sin compartir.
+export async function fetchProjectMembers(): Promise<ProjectMember[]> {
+  const { data, error } = await supabase!
+    .from("project_members")
+    .select("project_id, user_id, display_name, space")
+    .order("joined_at");
+  if (error) throw error;
+  return (data as { project_id: string; user_id: string; display_name: string; space: Space }[]).map((r) => ({
+    projectId: r.project_id,
+    userId: r.user_id,
+    name: r.display_name,
+    space: r.space,
+  }));
+}
+
+export async function createProjectInvite(projectId: string, memberName: string): Promise<string> {
+  const { data, error } = await supabase!.rpc("create_project_invite", { p: projectId, member_name: memberName });
+  if (error) throw error;
+  return data as string;
+}
+
+export type ProjectInvite = { projectId: string; projectName: string; ownerName: string };
+
+// Proyecto de una invitación, o null si no existe o ha caducado.
+export async function projectInviteInfo(code: string): Promise<ProjectInvite | null> {
+  const { data, error } = await supabase!.rpc("project_invite_info", { invite_code: code });
+  if (error) throw error;
+  const r = (data as { project_id: string; project_name: string; owner_name: string }[])[0];
+  return r ? { projectId: r.project_id, projectName: r.project_name, ownerName: r.owner_name } : null;
+}
+
+export async function joinProject(code: string, memberName: string, space: Space): Promise<string> {
+  const { data, error } = await supabase!.rpc("join_project", { invite_code: code, member_name: memberName, member_space: space });
+  if (error) throw error;
+  return data as string;
+}
+
+// Sale de un proyecto compartido (o, si es quien lo creó, quita a otra persona).
+export async function removeProjectMember(projectId: string, userId: string) {
+  const { error } = await supabase!.from("project_members").delete().eq("project_id", projectId).eq("user_id", userId);
+  if (error) throw error;
+}
+
+export async function stopSharingProject(projectId: string) {
+  const { error } = await supabase!.rpc("stop_sharing_project", { p: projectId });
+  if (error) throw error;
+}
+
+// En qué sección le sale a una persona un proyecto compartido.
+export async function setProjectSpace(projectId: string, userId: string, space: Space) {
+  const { error } = await supabase!.from("project_members").update({ space }).eq("project_id", projectId).eq("user_id", userId);
+  if (error) throw error;
+}
+
+// Avisa (agrupando los cambios seguidos) cuando cambia algo en tareas, proyectos o
+// personas. Solo se usa si hay proyectos compartidos; lo propio ya se ve al momento.
+export function subscribeShared(onChange: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(onChange, 600);
+  };
+  let channel: RealtimeChannel = supabase!.channel(`shared-projects-${crypto.randomUUID()}`);
+  for (const table of ["tasks", "projects", "project_members"]) {
+    channel = channel.on("postgres_changes", { event: "*", schema: DB_SCHEMA, table }, changed);
+  }
+  // Al (re)conectar se recarga por si se perdió algún cambio mientras tanto.
+  channel.subscribe((status) => {
+    if (status === "SUBSCRIBED") changed();
+  });
+  return () => {
+    clearTimeout(timer);
+    supabase!.removeChannel(channel);
+  };
 }

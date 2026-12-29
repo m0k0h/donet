@@ -31,6 +31,7 @@ export type Task = {
 export type Comment = {
   id: string;
   taskId: string;
+  authorId?: string; // quién lo escribió (en proyectos compartidos se ven los de todos)
   body: string;
   createdAt: number;
 };
@@ -59,7 +60,49 @@ export type Project = {
   name: string;
   color: string;
   createdAt: number;
+  ownerId?: string; // quien lo creó; solo esa persona lo renombra, lo borra o lo comparte
 };
+
+// Persona de un proyecto compartido (de primer nivel), incluida quien lo creó.
+// `space` es dónde le sale el proyecto a esa persona.
+export type ProjectMember = { projectId: string; userId: string; name: string; space: Space };
+
+// Proyecto de primer nivel del que cuelga un proyecto (él mismo si no tiene padre).
+export function rootProject(all: Project[], id?: string): Project | undefined {
+  let p = all.find((x) => x.id === id);
+  for (let i = 0; p?.parentId && i < 50; i++) p = all.find((x) => x.id === p!.parentId) ?? p;
+  return p;
+}
+
+// Personas del proyecto compartido del que cuelga un proyecto. Vacío = privado
+// (con una sola persona, quien lo creó, todavía no se ha unido nadie).
+export function projectPeople(all: Project[], members: ProjectMember[], id?: string): ProjectMember[] {
+  const root = rootProject(all, id);
+  return root ? members.filter((m) => m.projectId === root.id) : [];
+}
+
+export const isSharedProject = (all: Project[], members: ProjectMember[], id?: string) =>
+  projectPeople(all, members, id).length > 1;
+
+// Cada persona elige en qué sección le sale un proyecto compartido: los proyectos
+// ajenos (y sus subproyectos) van en esa sección, y las tareas de un proyecto, en la
+// de su proyecto.
+export function placeShared(projects: Project[], tasks: Task[], members: ProjectMember[], me: string) {
+  const placed = projects.map((p) => {
+    const root = rootProject(projects, p.id);
+    if (!root || !root.ownerId || root.ownerId === me) return p;
+    const mine = members.find((m) => m.projectId === root.id && m.userId === me);
+    return mine && mine.space !== p.space ? { ...p, space: mine.space } : p;
+  });
+  const spaceOf = new Map(placed.map((p) => [p.id, p.space]));
+  return {
+    projects: placed,
+    tasks: tasks.map((t) => {
+      const s = t.projectId ? spaceOf.get(t.projectId) : undefined;
+      return s && s !== t.space ? { ...t, space: s } : t;
+    }),
+  };
+}
 
 // «agenda» es la vista de móvil que junta Hoy y Próximo (en la barra de abajo, «Próximos»).
 export type View = "inbox" | "today" | "upcoming" | "agenda";

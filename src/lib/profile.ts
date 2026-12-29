@@ -25,7 +25,7 @@ export async function sessionProfileName() {
   return profileName(data.session?.user) || "Yo";
 }
 
-// Guarda el nombre en la cuenta y lo pone en todas tus listas compartidas.
+// Guarda el nombre en la cuenta y lo pone en todas tus listas y proyectos compartidos.
 export async function saveProfileName(name: string) {
   const { data, error } = await supabase!.auth.updateUser({ data: { display_name: name } });
   if (error) throw error;
@@ -34,4 +34,6 @@ export async function saveProfileName(name: string) {
     .update({ display_name: name })
     .eq("user_id", data.user.id);
   if (e2) throw e2;
+  // También en los proyectos compartidos (si la tabla aún no existe, no pasa nada).
+  await supabase!.from("project_members").update({ display_name: name }).eq("user_id", data.user.id);
 }

@@ -210,6 +210,14 @@ export const UserPlusIcon = ({ size }: P) => (
   </Icon>
 );
 
+// Proyecto compartido: dos personas.
+export const UsersIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14a6.5 6.5 0 0 1 3 6" />
+  </Icon>
+);
+
 export const BackIcon = ({ size }: P) => (
   <Icon size={size}>
     <path d="M15 5l-7 7 7 7" />

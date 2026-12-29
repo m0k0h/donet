@@ -90,6 +90,7 @@ import LabelDialog from "./LabelDialog";
 import { LabelList, LabelTag, TypedLabels } from "./Labels";
 import Logo from "./Logo";
 import PageHeader from "./PageHeader";
+import CollapsibleTitle from "./CollapsibleTitle";
 import ProjectDialog from "./ProjectDialog";
 import ProjectTree from "./ProjectTree";
 import { JoinProjectDialog, ProjectPeopleDialog, SharePanel, SharedWith } from "./ProjectShare";
@@ -119,6 +120,7 @@ import {
   SwapIcon,
   TagIcon,
   TrashIcon,
+  UsersIcon,
   ViewIcon,
 } from "./icons";
 
@@ -1184,10 +1186,18 @@ function Tasks({ space }: { space: Space }) {
           ) : (
             <>
             <PageHeader
-              title={heading}
+              // Los nombres de proyectos y etiquetas pueden ser largos: «…» y se despliegan al pulsarlos.
+              title={project || label ? <CollapsibleTitle key={heading} text={heading} /> : heading}
               leading={
                 project ? (
-                  <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: projectHex(project.color) }} />
+                  <>
+                    <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: projectHex(project.color) }} />
+                    {peopleOf(project.id).length > 1 && (
+                      <span className="-ml-1.5 shrink-0 text-muted" title="Proyecto compartido" aria-label="Proyecto compartido">
+                        <UsersIcon size={22} />
+                      </span>
+                    )}
+                  </>
                 ) : (
                   label && (
                     <span className="shrink-0" style={{ color: projectHex(label.color) }}>

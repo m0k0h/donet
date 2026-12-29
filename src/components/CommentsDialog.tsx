@@ -40,12 +40,17 @@ export default function CommentsDialog({
   const [body, setBody] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
 
-  // El campo crece con el texto (hasta un tope) y vuelve a una línea al enviar.
+  // El campo crece con el texto (hasta un tope) y vuelve a una línea al enviar. La
+  // barra de scroll solo aparece al pasar del tope: antes, un píxel de redondeo la
+  // sacaba con una sola línea y descolocaba el texto de ayuda.
   useLayoutEffect(() => {
     const el = field.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    const max = parseFloat(getComputedStyle(el).maxHeight) || Infinity;
+    const full = el.scrollHeight;
+    el.style.height = `${Math.min(full, max)}px`;
+    el.style.overflowY = full > max ? "auto" : "hidden";
   }, [body]);
 
   function submit(e?: React.FormEvent) {
@@ -110,7 +115,7 @@ export default function CommentsDialog({
           placeholder="Escribe un comentario…"
           aria-label={`Nuevo comentario en ${task.title}`}
           rows={1}
-          className="max-h-[30dvh] min-w-0 flex-1 resize-none bg-transparent py-2 text-base leading-6 text-ink outline-none placeholder:text-muted"
+          className="block max-h-[30dvh] min-h-10 min-w-0 flex-1 resize-none overflow-y-hidden bg-transparent py-2 text-base leading-6 text-ink outline-none placeholder:text-muted"
         />
         <button
           type="submit"

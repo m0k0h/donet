@@ -130,39 +130,46 @@ export function SharePanel({
           {error}
         </p>
       ) : (
-        <input
-          readOnly
-          data-no-autofocus
-          value={link || "Creando enlace…"}
-          aria-label="Enlace para compartir"
-          onFocus={(e) => e.target.select()}
-          className={`${fieldClass.replace("bg-sunk", "bg-bg")} text-sm`}
-        />
+        // El enlace y su botón de copiar, en la misma fila.
+        <div className="flex items-center gap-2">
+          <input
+            readOnly
+            data-no-autofocus
+            value={link || "Creando enlace…"}
+            aria-label="Enlace para compartir"
+            onFocus={(e) => e.target.select()}
+            className={`${fieldClass.replace("bg-sunk", "bg-bg")} min-w-0 flex-1 text-sm`}
+          />
+          <button type="button" onClick={copy} disabled={!link} className={`${btnGhost} shrink-0`}>
+            {copied ? "¡Copiado!" : "Copiar"}
+          </button>
+        </div>
       )}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {shared && (
-          <button type="button" onClick={onStopSharing} className={`${btnDanger} mr-auto`}>
-            Dejar de compartir
-          </button>
-        )}
-        <button type="button" onClick={copy} disabled={!link} className={btnGhost}>
-          {copied ? "¡Copiado!" : "Copiar"}
-        </button>
-        {canShare && (
-          <button
-            type="button"
-            disabled={!link}
-            onClick={() =>
-              navigator
-                .share({ title: project.name, text: `Únete al proyecto «${project.name}» en doneT`, url: link })
-                .catch(() => {})
-            }
-            className={btnPrimary}
-          >
-            Compartir
-          </button>
-        )}
-      </div>
+      {(shared || canShare) && (
+        <div className="flex items-center justify-between gap-2">
+          {shared ? (
+            <button type="button" onClick={onStopSharing} className={btnDanger}>
+              Dejar de compartir
+            </button>
+          ) : (
+            <span />
+          )}
+          {canShare && (
+            <button
+              type="button"
+              disabled={!link}
+              onClick={() =>
+                navigator
+                  .share({ title: project.name, text: `Únete al proyecto «${project.name}» en doneT`, url: link })
+                  .catch(() => {})
+              }
+              className={`${btnPrimary} shrink-0`}
+            >
+              Compartir
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -92,7 +92,7 @@ import Logo from "./Logo";
 import PageHeader from "./PageHeader";
 import ProjectDialog from "./ProjectDialog";
 import ProjectTree from "./ProjectTree";
-import { JoinProjectDialog, ProjectPeopleDialog, SharePanel, SharedAvatars } from "./ProjectShare";
+import { JoinProjectDialog, ProjectPeopleDialog, SharePanel, SharedWith } from "./ProjectShare";
 import { Sentences } from "./Sentences";
 import SetupScreen from "./SetupScreen";
 import ShoppingPanel, { ShoppingNotice, useShopping } from "./ShoppingPanel";
@@ -119,7 +119,6 @@ import {
   SwapIcon,
   TagIcon,
   TrashIcon,
-  UsersIcon,
   ViewIcon,
 } from "./icons";
 
@@ -1198,26 +1197,16 @@ function Tasks({ space }: { space: Space }) {
                 )
               }
               actions={
-                (project && (
-                  <>
-                    {/* Compartido: las caritas de quienes están (como en la Compra). Compartir va en Editar. */}
-                    {peopleOf(project.id).length > 1 && (
-                      <SharedAvatars
-                        people={peopleOf(project.id)}
-                        onClick={() => setSharing(rootProject(projects, project.id) ?? project)}
-                      />
-                    )}
-                    {isOwner(project) && (
-                      <button
-                        onClick={() => setProjectDialog({ project })}
-                        aria-label={`Editar proyecto ${project.name}`}
-                        title="Editar proyecto"
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-track hover:text-ink"
-                      >
-                        <PencilIcon size={20} />
-                      </button>
-                    )}
-                  </>
+                // Solo quien es propietario edita el proyecto; las personas van en la línea de abajo.
+                (project && isOwner(project) && (
+                  <button
+                    onClick={() => setProjectDialog({ project })}
+                    aria-label={`Editar proyecto ${project.name}`}
+                    title="Editar proyecto"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-soft hover:bg-track hover:text-ink"
+                  >
+                    <PencilIcon size={20} />
+                  </button>
                 )) ||
                 (label && (
                   <button
@@ -1242,14 +1231,13 @@ function Tasks({ space }: { space: Space }) {
               }
               countLead={
                 project &&
+                userId &&
                 peopleOf(project.id).length > 1 && (
-                  <span
-                    className="text-muted"
-                    title="Proyecto compartido"
-                    aria-label="Proyecto compartido"
-                  >
-                    <UsersIcon size={16} />
-                  </span>
+                  <SharedWith
+                    people={peopleOf(project.id)}
+                    me={userId}
+                    onClick={() => setSharing(rootProject(projects, project.id) ?? project)}
+                  />
                 )
               }
               countAside={listEmpty ? doneToggle : undefined}

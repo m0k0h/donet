@@ -10,33 +10,35 @@ const btnPrimary = "min-h-11 rounded-lg bg-accent px-5 text-sm font-bold text-wh
 const btnGhost = "min-h-11 rounded-lg px-4 text-sm font-semibold text-ink-soft hover:bg-track";
 const btnDanger = "min-h-11 rounded-lg px-3 text-sm font-semibold text-danger hover:bg-track";
 
-function Avatar({ name, ring }: { name: string; ring?: boolean }) {
+function Avatar({ name, small }: { name: string; small?: boolean }) {
   return (
     <span
       title={name}
-      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-white ${ring ? "border-2 border-bg" : ""}`}
+      className={`grid shrink-0 place-items-center rounded-full bg-accent font-bold text-white ${
+        small ? "h-5 w-5 border-2 border-bg text-[10px]" : "h-7 w-7 text-xs"
+      }`}
     >
       {name.trim()[0]?.toUpperCase() ?? "?"}
     </span>
   );
 }
 
-// Caritas de las personas de un proyecto compartido, para la cabecera (como en la
-// Compra). Abren la lista de personas; compartir se gestiona desde Editar.
-export function SharedAvatars({ people, onClick }: { people: ProjectMember[]; onClick: () => void }) {
+// Proyecto compartido, en la línea de debajo del título: caritas pequeñas y «Con Bea,
+// Marta» (como en la Compra). Abre la lista de personas; compartir va en Editar.
+export function SharedWith({ people, me, onClick }: { people: ProjectMember[]; me: string; onClick: () => void }) {
+  const others = people.filter((m) => m.userId !== me);
   return (
     <button
       onClick={onClick}
-      aria-label={`Compartido con ${people.map((m) => m.name).join(", ")}`}
       title="Personas del proyecto"
-      className="flex min-h-11 shrink-0 items-center rounded-lg border border-ring/60 px-2.5 hover:border-ring"
+      className="-my-2.5 flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg text-sm text-muted hover:text-ink"
     >
-      <span className="flex -space-x-1.5">
+      <span className="flex shrink-0 -space-x-1.5">
         {people.slice(0, 4).map((m) => (
-          <Avatar key={m.userId} name={m.name} ring />
+          <Avatar key={m.userId} name={m.name} small />
         ))}
       </span>
-      {people.length > 4 && <span className="pl-1.5 text-sm font-semibold text-ink-soft">+{people.length - 4}</span>}
+      <span className="truncate">Con {others.map((m) => m.name).join(", ")}</span>
     </button>
   );
 }

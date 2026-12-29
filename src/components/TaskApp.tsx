@@ -92,7 +92,7 @@ import Logo from "./Logo";
 import PageHeader from "./PageHeader";
 import ProjectDialog from "./ProjectDialog";
 import ProjectTree from "./ProjectTree";
-import { JoinProjectDialog, ShareProjectDialog } from "./ProjectShare";
+import { JoinProjectDialog, ProjectPeopleDialog, SharePanel, SharedAvatars } from "./ProjectShare";
 import { Sentences } from "./Sentences";
 import SetupScreen from "./SetupScreen";
 import ShoppingPanel, { ShoppingNotice, useShopping } from "./ShoppingPanel";
@@ -119,7 +119,6 @@ import {
   SwapIcon,
   TagIcon,
   TrashIcon,
-  UsersIcon,
   ViewIcon,
 } from "./icons";
 
@@ -373,7 +372,8 @@ function Tasks({ space }: { space: Space }) {
   const [taskDialog, setTaskDialog] = useState<TaskDraft | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   // Nuevo proyecto (con su padre, si se crea dentro de otro) o edición de uno existente.
-  const [projectDialog, setProjectDialog] = useState<{ parentId?: string; project?: Project } | null>(null);
+  // `share`: con Compartir desplegado (al llegar desde las caritas de la cabecera).
+  const [projectDialog, setProjectDialog] = useState<{ parentId?: string; project?: Project; share?: boolean } | null>(null);
   // Móvil: la pantalla «Más» (cuenta, proyectos y etiquetas) y la ventana de Ajustes.
   const [more, setMore] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -1200,18 +1200,16 @@ function Tasks({ space }: { space: Space }) {
               actions={
                 (project && (
                   <>
-                    {/* Compartir: los proyectos propios de primer nivel; en los compartidos, ver quién está. */}
-                    {((!project.parentId && isOwner(project)) || peopleOf(project.id).length > 1) && (
-                      <button
-                        onClick={() => setSharing(rootProject(projects, project.id) ?? project)}
-                        aria-label={peopleOf(project.id).length > 1 ? `Personas de ${project.name}` : `Compartir ${project.name}`}
-                        title={peopleOf(project.id).length > 1 ? "Personas del proyecto" : "Compartir proyecto"}
-                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-track hover:text-ink ${
-                          peopleOf(project.id).length > 1 ? "text-accent" : "text-ink-soft"
-                        }`}
-                      >
-                        <UsersIcon size={20} />
-                      </button>
+                    {/* Compartido: las caritas de quienes están (como en la Compra). Compartir va en Editar. */}
+                    {peopleOf(project.id).length > 1 && (
+                      <SharedAvatars
+                        people={peopleOf(project.id)}
+                        onClick={() => {
+                          const root = rootProject(projects, project.id) ?? project;
+                          if (isOwner(root)) setProjectDialog({ project: root, share: true });
+                          else setSharing(root);
+                        }}
+                      />
                     )}
                     {isOwner(project) && (
                       <button
@@ -1506,6 +1504,37 @@ function Tasks({ space }: { space: Space }) {
           space={space}
           projects={projects.filter((p) => isOwner(p))}
           lockParent={!!projectDialog.project && peopleOf(projectDialog.project.id).length > 1 && !projectDialog.project.parentId}
+          share={
+            projectDialog.project && !projectDialog.project.parentId && userId
+              ? {
+                  open: projectDialog.share,
+                  summary: (() => {
+                    const others = peopleOf(projectDialog.project.id).filter((m) => m.userId !== userId);
+                    return others.length ? `Con ${others.map((m) => m.name).join(", ")}` : "Solo tú";
+                  })(),
+                  panel: (
+                    <SharePanel
+                      project={projectDialog.project}
+                      people={peopleOf(projectDialog.project.id)}
+                      me={userId}
+                      myName={name}
+                      onInvited={() =>
+                        fetchProjectMembers()
+                          .then(setMembers)
+                          .catch(() => {})
+                      }
+                      onRemove={(m) => askRemoveMember(projectDialog.project!, m)}
+                      onStopSharing={() => {
+                        // El enlace que se ve dejaría de valer: se cierra Editar.
+                        const root = projectDialog.project!;
+                        setProjectDialog(null);
+                        askStopSharing(root);
+                      }}
+                    />
+                  ),
+                }
+              : undefined
+          }
           parentId={projectDialog.parentId}
           project={projectDialog.project}
           onSave={(p) => (projectDialog.project ? saveProject(projectDialog.project, p) : createProject(p))}
@@ -1515,20 +1544,12 @@ function Tasks({ space }: { space: Space }) {
       )}
 
       {sharing && userId && (
-        <ShareProjectDialog
+        <ProjectPeopleDialog
           project={sharing}
           people={peopleOf(sharing.id)}
           me={userId}
-          myName={name}
-          onInvited={() =>
-            fetchProjectMembers()
-              .then(setMembers)
-              .catch(() => {})
-          }
           onSpace={(s) => changeSharedSpace(sharing, s)}
-          onRemove={(m) => askRemoveMember(sharing, m)}
           onLeave={() => askLeaveProject(sharing)}
-          onStopSharing={() => askStopSharing(sharing)}
           onClose={() => setSharing(null)}
         />
       )}

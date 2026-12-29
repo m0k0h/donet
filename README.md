@@ -29,7 +29,7 @@ Está publicado en GitHub Pages: https://m0k0h.github.io/donet/
 - Las completadas se despliegan al final de cada lista con «Mostrar N completadas»
 
 ### Proyectos compartidos
-- Los proyectos son privados. Un proyecto propio de primer nivel se puede compartir con un enlace (caduca en 7 días); al entrar, cada persona elige si le sale en Personal o en Laboral
+- Los proyectos son privados. Un proyecto propio de primer nivel se puede compartir con un enlace desde Editar proyecto → Compartir (caduca en 7 días). Los compartidos muestran las caritas de quienes están en la cabecera; al entrar, cada persona elige si le sale en Personal o en Laboral
 - Todas las personas ven el proyecto, sus subproyectos y sus tareas (también en Hoy y Próximo), y pueden añadir, editar, completar y comentar tareas. Los cambios del resto se ven al momento
 - Solo quien lo creó puede renombrarlo, borrarlo, crear subproyectos, quitar a alguien o dejar de compartirlo; el resto puede salir
 - Las etiquetas siguen siendo de cada persona. Una tarea que sale del proyecto (a la Entrada o a un proyecto privado) pasa a ser de quien la mueve

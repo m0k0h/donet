@@ -10,50 +10,96 @@ const btnPrimary = "min-h-11 rounded-lg bg-accent px-5 text-sm font-bold text-wh
 const btnGhost = "min-h-11 rounded-lg px-4 text-sm font-semibold text-ink-soft hover:bg-track";
 const btnDanger = "min-h-11 rounded-lg px-3 text-sm font-semibold text-danger hover:bg-track";
 
-function Avatar({ name }: { name: string }) {
+function Avatar({ name, ring }: { name: string; ring?: boolean }) {
   return (
-    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-white">
+    <span
+      title={name}
+      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-white ${ring ? "border-2 border-bg" : ""}`}
+    >
       {name.trim()[0]?.toUpperCase() ?? "?"}
     </span>
   );
 }
 
-// Compartir un proyecto de primer nivel. Quien lo creó ve el enlace para invitar,
-// puede quitar a alguien o dejar de compartirlo; el resto elige en qué sección le
-// sale y puede salir.
-export function ShareProjectDialog({
+// Caritas de las personas de un proyecto compartido, para la cabecera (como en la
+// Compra). Abre la gestión: a quien lo creó, en Editar; al resto, su ventana.
+export function SharedAvatars({ people, onClick }: { people: ProjectMember[]; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={`Compartido con ${people.map((m) => m.name).join(", ")}`}
+      title="Personas del proyecto"
+      className="flex min-h-11 shrink-0 items-center rounded-lg border border-ring/60 px-2.5 hover:border-ring"
+    >
+      <span className="flex -space-x-1.5">
+        {people.slice(0, 4).map((m) => (
+          <Avatar key={m.userId} name={m.name} ring />
+        ))}
+      </span>
+      {people.length > 4 && <span className="pl-1.5 text-sm font-semibold text-ink-soft">+{people.length - 4}</span>}
+    </button>
+  );
+}
+
+function PeopleList({
+  project,
+  people,
+  me,
+  onRemove,
+}: {
+  project: Project;
+  people: ProjectMember[];
+  me: string;
+  onRemove?: (m: ProjectMember) => void;
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {people.map((m) => (
+        <li key={m.userId} className="flex min-h-11 items-center gap-3 text-[15px] font-medium">
+          <Avatar name={m.name} />
+          <span className="min-w-0 flex-1 truncate">
+            {m.name}
+            {m.userId === me && <span className="text-muted"> (tú)</span>}
+            {m.userId === project.ownerId && <span className="text-sm text-muted"> · lo creó</span>}
+          </span>
+          {onRemove && m.userId !== me && (
+            <button type="button" onClick={() => onRemove(m)} className={btnGhost}>
+              Quitar
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Compartir, dentro de Editar proyecto (solo quien lo creó y en proyectos de primer
+// nivel): quién está, el enlace para invitar y dejar de compartir. El enlace se crea
+// al desplegarlo.
+export function SharePanel({
   project,
   people,
   me,
   myName,
   onInvited,
-  onSpace,
   onRemove,
-  onLeave,
   onStopSharing,
-  onClose,
 }: {
   project: Project;
   people: ProjectMember[];
   me: string;
   myName: string;
   onInvited: () => void; // al crear el primer enlace, quien lo crea queda apuntado
-  onSpace: (space: Space) => void;
   onRemove: (m: ProjectMember) => void;
-  onLeave: () => void;
   onStopSharing: () => void;
-  onClose: () => void;
 }) {
-  const owner = project.ownerId === me;
   const shared = people.length > 1;
-  const mine = people.find((m) => m.userId === me);
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const canShare = typeof navigator !== "undefined" && !!navigator.share;
 
   useEffect(() => {
-    if (!owner) return;
     createProjectInvite(project.id, myName || "Yo")
       .then((code) => {
         setLink(projectInviteLink(code));
@@ -61,7 +107,7 @@ export function ShareProjectDialog({
       })
       .catch(() => setError("No se ha podido crear el enlace. Inténtalo de nuevo."));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [owner, project.id]);
+  }, [project.id]);
 
   async function copy() {
     try {
@@ -71,108 +117,102 @@ export function ShareProjectDialog({
   }
 
   return (
-    <Dialog title={shared ? `Personas de «${project.name}»` : `Compartir «${project.name}»`} onClose={onClose}>
-      {shared && (
-        <ul className="flex flex-col gap-1">
-          {people.map((m) => (
-            <li key={m.userId} className="flex min-h-11 items-center gap-3 text-[15px] font-medium">
-              <Avatar name={m.name} />
-              <span className="min-w-0 flex-1 truncate">
-                {m.name}
-                {m.userId === me && <span className="text-muted"> (tú)</span>}
-                {m.userId === project.ownerId && <span className="text-sm text-muted"> · lo creó</span>}
-              </span>
-              {owner && m.userId !== me && (
-                <button type="button" onClick={() => onRemove(m)} className={btnGhost}>
-                  Quitar
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {owner ? (
-        <div className={`flex flex-col gap-2 ${shared ? "border-t border-line pt-4" : ""}`}>
-          <p className="text-sm text-ink-soft">
-            Envía este enlace a quien quieras que comparta el proyecto. Verá el proyecto, sus subproyectos y todas sus
-            tareas, y podrá añadir, editar y completar tareas. Tendrá que entrar con su cuenta. Caduca en 7 días.
-          </p>
-          {error ? (
-            <p role="alert" className="text-sm font-semibold text-danger">
-              {error}
-            </p>
-          ) : (
-            <input
-              readOnly
-              value={link || "Creando enlace…"}
-              aria-label="Enlace para compartir"
-              onFocus={(e) => e.target.select()}
-              className={`${fieldClass} text-sm`}
-            />
-          )}
-          <div className="flex items-center justify-end gap-2">
-            {shared && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onStopSharing();
-                }}
-                className={`${btnDanger} mr-auto`}
-              >
-                Dejar de compartir
-              </button>
-            )}
-            <button type="button" onClick={copy} disabled={!link} className={btnGhost}>
-              {copied ? "¡Copiado!" : "Copiar"}
-            </button>
-            {canShare && (
-              <button
-                type="button"
-                disabled={!link}
-                onClick={() =>
-                  navigator
-                    .share({ title: project.name, text: `Únete al proyecto «${project.name}» en doneT`, url: link })
-                    .catch(() => {})
-                }
-                className={btnPrimary}
-              >
-                Compartir
-              </button>
-            )}
-          </div>
-        </div>
+    <div className="flex flex-col gap-3">
+      {shared && <PeopleList project={project} people={people} me={me} onRemove={onRemove} />}
+      <p className="text-sm text-ink-soft">
+        Envía este enlace a quien quieras que comparta el proyecto. Verá el proyecto, sus subproyectos y todas sus
+        tareas, y podrá añadir, editar y completar tareas. Tendrá que entrar con su cuenta. Caduca en 7 días.
+      </p>
+      {error ? (
+        <p role="alert" className="text-sm font-semibold text-danger">
+          {error}
+        </p>
       ) : (
-        <div className="flex flex-col gap-4 border-t border-line pt-4">
-          <label className={labelClass}>
-            Te sale en
-            <Select value={mine?.space ?? project.space} onChange={(e) => onSpace(e.target.value as Space)}>
-              {SPACES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <p className="text-sm text-ink-soft">
-            Solo quien creó el proyecto puede renombrarlo, borrarlo o crear subproyectos. Tus etiquetas en sus tareas
-            solo las ves tú.
-          </p>
-          <div className="flex justify-start">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onLeave();
-              }}
-              className={btnDanger}
-            >
-              Salir del proyecto
-            </button>
-          </div>
-        </div>
+        <input
+          readOnly
+          data-no-autofocus
+          value={link || "Creando enlace…"}
+          aria-label="Enlace para compartir"
+          onFocus={(e) => e.target.select()}
+          className={`${fieldClass} text-sm`}
+        />
       )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {shared && (
+          <button type="button" onClick={onStopSharing} className={`${btnDanger} mr-auto`}>
+            Dejar de compartir
+          </button>
+        )}
+        <button type="button" onClick={copy} disabled={!link} className={btnGhost}>
+          {copied ? "¡Copiado!" : "Copiar"}
+        </button>
+        {canShare && (
+          <button
+            type="button"
+            disabled={!link}
+            onClick={() =>
+              navigator
+                .share({ title: project.name, text: `Únete al proyecto «${project.name}» en doneT`, url: link })
+                .catch(() => {})
+            }
+            className={btnPrimary}
+          >
+            Compartir
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Para quien se ha unido a un proyecto ajeno: quién está, en qué sección le sale y salir.
+export function ProjectPeopleDialog({
+  project,
+  people,
+  me,
+  onSpace,
+  onLeave,
+  onClose,
+}: {
+  project: Project;
+  people: ProjectMember[];
+  me: string;
+  onSpace: (space: Space) => void;
+  onLeave: () => void;
+  onClose: () => void;
+}) {
+  const mine = people.find((m) => m.userId === me);
+  return (
+    <Dialog title={`Personas de «${project.name}»`} onClose={onClose}>
+      <PeopleList project={project} people={people} me={me} />
+      <div className="flex flex-col gap-4 border-t border-line pt-4">
+        <label className={labelClass}>
+          Te sale en
+          <Select value={mine?.space ?? project.space} onChange={(e) => onSpace(e.target.value as Space)}>
+            {SPACES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <p className="text-sm text-ink-soft">
+          Solo quien creó el proyecto puede renombrarlo, borrarlo o crear subproyectos. Tus etiquetas en sus tareas solo
+          las ves tú.
+        </p>
+        <div className="flex justify-start">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onLeave();
+            }}
+            className={btnDanger}
+          >
+            Salir del proyecto
+          </button>
+        </div>
+      </div>
     </Dialog>
   );
 }

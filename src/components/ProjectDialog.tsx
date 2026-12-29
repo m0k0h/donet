@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { descendantProjectIds, flattenProjects, type Project, type Space } from "@/lib/tasks";
 import ColorPicker from "./ColorPicker";
 import Dialog, { Select, fieldClass, labelClass } from "./Dialog";
+import { ChevronIcon } from "./icons";
 
 // Crear un proyecto (solo hace falta el nombre; color y proyecto padre son opcionales)
 // o editar uno existente, que además se puede borrar.
@@ -13,6 +14,7 @@ export default function ProjectDialog({
   parentId: initialParent,
   project,
   lockParent,
+  share,
   onSave,
   onDelete,
   onClose,
@@ -22,12 +24,15 @@ export default function ProjectDialog({
   parentId?: string;
   project?: Project; // si viene, se está editando
   lockParent?: boolean; // compartido: no se puede meter dentro de otro proyecto
+  // Compartir (proyectos propios de primer nivel): plegado, salvo que se llegue desde las caritas.
+  share?: { summary: string; open?: boolean; panel: ReactNode };
   onSave: (p: { name: string; color: string; parentId?: string }) => void;
   onDelete?: () => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(project?.name ?? "");
   const [color, setColor] = useState(project?.color ?? "gray");
+  const [shareOpen, setShareOpen] = useState(!!share?.open);
   const [parentId, setParentId] = useState(project ? (project.parentId ?? "") : (initialParent ?? ""));
 
   // Un proyecto no puede ir dentro de sí mismo ni de uno de sus subproyectos.
@@ -74,6 +79,22 @@ export default function ProjectDialog({
                 ))}
             </Select>
           </label>
+        )}
+
+        {share && (
+          <section className="border-t border-line pt-1">
+            <button
+              type="button"
+              onClick={() => setShareOpen((o) => !o)}
+              aria-expanded={shareOpen}
+              className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold text-ink-soft hover:bg-track"
+            >
+              <span className="flex-1">Compartir</span>
+              <span className="font-medium text-muted">{share.summary}</span>
+              <ChevronIcon size={16} open={shareOpen} />
+            </button>
+            {shareOpen && <div className="pt-2">{share.panel}</div>}
+          </section>
         )}
 
         <div className="flex items-center justify-end gap-2 pt-1">
